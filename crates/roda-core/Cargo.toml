@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-github-slugger.workspace = true
 pulldown-cmark.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true

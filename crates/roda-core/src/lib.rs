@@ -3,6 +3,7 @@ mod error;
 mod markdown;
 mod plan;
 mod runbook;
+mod slugger;
 
 pub use error::{Error, ErrorKind, Label};
 pub use markdown::parse;
