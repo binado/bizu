@@ -1,0 +1,11 @@
+[package]
+name = "roda-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+github-slugger.workspace = true
+pulldown-cmark.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true

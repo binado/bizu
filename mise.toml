@@ -1,0 +1,21 @@
+[tasks.fmt]
+run = "cargo fmt --all"
+
+[tasks.fmt-check]
+run = "cargo fmt --all -- --check"
+
+[tasks.clippy]
+run = "cargo clippy --locked --workspace --all-targets -- -D warnings"
+
+[tasks.test]
+run = "cargo test --locked --workspace"
+
+[tasks.build]
+run = "cargo build --locked --workspace"
+
+[tasks.docs]
+env.RUSTDOCFLAGS = "-D warnings"
+run = "cargo doc --locked --workspace --no-deps"
+
+[tasks.ci]
+depends = ["fmt-check", "clippy", "test", "build", "docs"]

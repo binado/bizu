@@ -1,0 +1,18 @@
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "format"
+name = "Rust formatting"
+language = "system"
+entry = "mise run fmt-check"
+pass_filenames = false
+types = ["rust"]
+
+[[repos.hooks]]
+id = "clippy"
+name = "Clippy"
+language = "system"
+entry = "mise run clippy"
+pass_filenames = false
+always_run = true

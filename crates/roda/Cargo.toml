@@ -1,0 +1,13 @@
+[package]
+name = "roda"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+roda-core.workspace = true
+nix.workspace = true
+signal-hook.workspace = true
+tempfile.workspace = true
