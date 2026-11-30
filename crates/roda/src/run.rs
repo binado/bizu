@@ -9,10 +9,10 @@ use roda_core::{Job, Params, Plan, Shell};
 use std::{
     collections::BTreeSet,
     fs,
-    io::{self, BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, IsTerminal, Write},
     os::unix::process::CommandExt,
     path::Path,
-    process::{Child, Command, ExitStatus},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -24,47 +24,54 @@ use std::{
 
 const POLL: Duration = Duration::from_millis(20);
 
-fn terminate(group: Pid) -> Result<()> {
-    let signal = |sig| match killpg(group, sig) {
-        Ok(()) => Ok(true),
-        Err(Errno::ESRCH) => Ok(false),
-        Err(e) => Err(e),
-    };
-    if signal(Some(Signal::SIGTERM))? {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if !signal(None)? {
-                return Ok(());
+struct JobProcessGroup {
+    child: Child,
+}
+
+impl JobProcessGroup {
+    fn spawn(mut cmd: Command) -> Result<Self> {
+        let child = cmd.process_group(0).spawn()?;
+        Ok(Self { child })
+    }
+
+    fn finish(mut self, interrupt: &AtomicBool) -> Result<Option<ExitStatus>> {
+        let status = self.wait_for_shell(interrupt);
+        // Background descendants can still have the log pipe or declared outputs open.
+        self.terminate().context("stopping job processes")?;
+        self.child.wait()?;
+        status
+    }
+
+    fn terminate(&self) -> Result<()> {
+        let group = Pid::from_raw(self.child.id() as i32);
+        let signal = |sig| match killpg(group, sig) {
+            Ok(()) => Ok(true),
+            Err(Errno::ESRCH) => Ok(false),
+            Err(e) => Err(e),
+        };
+        if signal(Some(Signal::SIGTERM))? {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline {
+                if !signal(None)? {
+                    return Ok(());
+                }
+                thread::sleep(POLL);
+            }
+            signal(Some(Signal::SIGKILL))?;
+        }
+        Ok(())
+    }
+
+    fn wait_for_shell(&mut self, interrupt: &AtomicBool) -> Result<Option<ExitStatus>> {
+        loop {
+            if interrupt.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(Some(status));
             }
             thread::sleep(POLL);
         }
-        signal(Some(Signal::SIGKILL))?;
-    }
-    Ok(())
-}
-
-fn wait(
-    child: &mut Child,
-    interrupt: &AtomicBool,
-    reader: Option<&thread::JoinHandle<io::Result<()>>>,
-) -> Result<ExitStatus> {
-    loop {
-        if interrupt.load(Ordering::SeqCst) {
-            terminate(Pid::from_raw(child.id() as i32))?;
-            child.wait()?;
-            bail!("interrupted");
-        }
-        if let Some(status) = child.try_wait()? {
-            if !status.success() {
-                // A failed shell can leave background writers holding the log or outputs.
-                terminate(Pid::from_raw(child.id() as i32))?;
-                return Ok(status);
-            }
-            if reader.is_none_or(thread::JoinHandle::is_finished) {
-                return Ok(status);
-            }
-        }
-        thread::sleep(POLL);
     }
 }
 
@@ -124,8 +131,11 @@ fn execute(
         .arg("roda")
         .args(files)
         .envs(params)
-        .current_dir(dir)
-        .process_group(0);
+        .current_dir(dir);
+    // Jobs have their own process groups. Reading from the terminal could stop them.
+    if parallel || io::stdin().is_terminal() {
+        cmd.stdin(Stdio::null());
+    }
     if interrupt.load(Ordering::SeqCst) {
         bail!("interrupted");
     }
@@ -134,16 +144,16 @@ fn execute(
     } else {
         None
     };
-    let mut child = cmd.spawn()?;
-    drop(cmd); // Close the parent's pipe writers.
-    let status = wait(&mut child, interrupt, reader.as_ref());
-    if let Some(reader) = reader {
-        reader.join().expect("log reader panicked")?;
-    }
-    let status = status?;
+    let group = JobProcessGroup::spawn(cmd)?;
+    let status = group.finish(interrupt)?;
+    let log = reader.map(|reader| reader.join().expect("log reader panicked"));
+    let Some(status) = status else {
+        bail!("interrupted");
+    };
     if !status.success() {
         bail!("shell exited with {status}");
     }
+    log.transpose()?;
     Ok(())
 }
 
