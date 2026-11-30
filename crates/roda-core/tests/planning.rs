@@ -1,5 +1,5 @@
 use roda_core::{Params, parse, plan};
-const RUN: &str = "```sh run\ntrue\n```\n";
+const RUN: &str = "```sh\ntrue\n```\n";
 
 fn error(doc: &str) -> String {
     parse(doc)
@@ -192,5 +192,26 @@ fn empty_frontmatter_declares_no_parameters() {
         let p = plan(&book, None, &Params::new()).unwrap();
         assert!(p.params().is_empty(), "{doc}");
         assert_eq!(p.jobs().count(), 1, "{doc}");
+    }
+}
+
+#[test]
+fn fence_header_options() {
+    let book = parse(
+        "```sh skip=true\nignored\n```\n\n# A\n```sh skip=false\ntrue\n```\n\n# B\n```bash skip=true\nfalse\n```\n\n# C\n```python\nprint(1)\n```\n",
+    )
+    .unwrap();
+    let p = plan(&book, None, &Params::new()).unwrap();
+    let ids: Vec<_> = p.jobs().map(|(_, j)| j.id.as_str()).collect();
+    assert_eq!(ids, ["a"]);
+
+    for (header, expected) in [
+        ("sh run", "invalid fence option run"),
+        ("sh skip=yes", "invalid fence option skip=yes"),
+        ("bash foo=bar", "unknown fence option foo"),
+        ("sh skip=true skip=false", "repeated fence option skip"),
+    ] {
+        let message = error(&format!("# A\n```{header}\ntrue\n```\n"));
+        assert!(message.contains(expected), "{header}: {message}");
     }
 }

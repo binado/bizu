@@ -14,7 +14,7 @@ Produces:
 
 - [Clean data](data/clean.csv)
 
-```sh run
+```sh
 mkdir -p data
 printf '%s\n' "$MIN_COVERAGE" > data/clean.csv
 ```
@@ -31,7 +31,7 @@ Produces:
 - `results/central/fit.csv`
 - `results/south/fit.csv`
 
-```bash run
+```bash
 for site in north central south; do
   mkdir -p "results/$site"
   cp data/clean.csv "results/$site/fit.csv"
@@ -44,7 +44,7 @@ Produces:
 
 - `diagnostics.txt`
 
-```sh run
+```sh
 echo ok > diagnostics.txt
 ```
 
@@ -58,7 +58,7 @@ Produces:
 
 - `figure-2.csv`
 
-```sh run
+```sh
 cat results/*/fit.csv > figure-2.csv
 ```
 
@@ -72,7 +72,7 @@ Produces:
 
 - `table-1.csv`
 
-```sh run
+```sh
 wc -l results/*/fit.csv > table-1.csv
 ```
 
@@ -83,6 +83,6 @@ Depends on:
 - [Figure 2](#figure-2)
 - [Table 1](#table-1)
 
-```sh
+```sh skip=true
 exit 99
 ```

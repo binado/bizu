@@ -79,7 +79,7 @@ fn execute_figure_then_whole_paper() {
 #[test]
 fn fences_run_in_order_in_fresh_shells() {
     let dir = fixture(
-        "# Script\n```sh run\nexport RODA_TEST_PRIVATE=1\necho first > order\nfalse | true\n```\n\n```bash run\ntest -z \"${RODA_TEST_PRIVATE:-}\"\ngrep first order\necho second >> order\nfalse | true\necho unreachable\n```",
+        "# Script\n```sh\nexport RODA_TEST_PRIVATE=1\necho first > order\nfalse | true\n```\n\n```bash\ntest -z \"${RODA_TEST_PRIVATE:-}\"\ngrep first order\necho second >> order\nfalse | true\necho unreachable\n```",
     );
     let out = run(&dir, &["methods.md"]);
     assert!(!out.status.success());
@@ -105,7 +105,7 @@ fn partial_loop_restores_only_original_outputs() {
 
 #[test]
 fn stale_file_cannot_satisfy_missing_output() {
-    let dir = fixture("# A\nProduces:\n\n- `stale`\n- `partial`\n\n```sh run\ntouch partial\n```");
+    let dir = fixture("# A\nProduces:\n\n- `stale`\n- `partial`\n\n```sh\ntouch partial\n```");
     fs::write(dir.path().join("stale"), "original").unwrap();
     assert!(!run(&dir, &["methods.md"]).status.success());
     assert_eq!(
@@ -134,7 +134,7 @@ fn interrupt_kills_descendant_before_restoring_output() {
         unistd::Pid,
     };
     let dir = fixture(
-        "# A\nProduces:\n\n- `result`\n\n```sh run\necho partial > result\n(trap '' TERM; touch ready; while test ! -e release; do sleep 0.02; done; touch survived) &\nwait\n```",
+        "# A\nProduces:\n\n- `result`\n\n```sh\necho partial > result\n(trap '' TERM; touch ready; while test ! -e release; do sleep 0.02; done; touch survived) &\nwait\n```",
     );
     fs::write(dir.path().join("result"), "original").unwrap();
     let mut child = command(dir.path(), &["run", "methods.md"]).spawn().unwrap();
@@ -165,7 +165,7 @@ const GATE: &str = "i=0; while test ! -f release; do i=$((i+1)); test $i -lt 500
 
 #[test]
 fn bounded_jobs_overlap_and_capture_both_streams() {
-    let jobs = ["one","two","three","four"].map(|id| format!("# {id}\n```sh run\nif mkdir slot1 2>/dev/null; then slot=slot1; else mkdir slot2; slot=slot2; fi\ntouch {id}\n{GATE}\necho {id}-out\necho {id}-err >&2\nrmdir \"$slot\"\n```\n"));
+    let jobs = ["one","two","three","four"].map(|id| format!("# {id}\n```sh\nif mkdir slot1 2>/dev/null; then slot=slot1; else mkdir slot2; slot=slot2; fi\ntouch {id}\n{GATE}\necho {id}-out\necho {id}-err >&2\nrmdir \"$slot\"\n```\n"));
     let dir = fixture(&jobs.join("\n"));
     let child = parallel(&dir, "methods.md");
     for id in ["one", "two"] {
@@ -188,7 +188,7 @@ fn bounded_jobs_overlap_and_capture_both_streams() {
 #[test]
 fn ordinary_failure_drains_active_jobs_and_skips_pending() {
     let dir = fixture(&format!(
-        "# Bad\n```sh run\ni=0; while test ! -f active; do i=$((i+1)); test $i -lt 500; sleep 0.02; done\nexit 7\n```\n\n# Busy\n```sh run\ntouch active\n{GATE}\ntouch finished\n```\n\n# Pending\n```sh run\ntouch forbidden\n```"
+        "# Bad\n```sh\ni=0; while test ! -f active; do i=$((i+1)); test $i -lt 500; sleep 0.02; done\nexit 7\n```\n\n# Busy\n```sh\ntouch active\n{GATE}\ntouch finished\n```\n\n# Pending\n```sh\ntouch forbidden\n```"
     ));
     let stderr = dir.path().join("stderr");
     let mut child = command(dir.path(), &["run", "methods.md", "--jobs", "2"])
@@ -248,9 +248,8 @@ fn shared_fit_releases_both_consumers_only_after_success() {
 
 #[test]
 fn output_path_cannot_traverse_external_symlink() {
-    let dir = fixture(
-        "# A\nProduces:\n\n- `linked/output`\n\n```sh run\necho changed > linked/output\n```",
-    );
+    let dir =
+        fixture("# A\nProduces:\n\n- `linked/output`\n\n```sh\necho changed > linked/output\n```");
     let external = tempdir().unwrap();
     fs::write(external.path().join("output"), "original").unwrap();
     std::os::unix::fs::symlink(external.path(), dir.path().join("linked")).unwrap();
@@ -278,7 +277,7 @@ fn interrupt_restores_both_active_jobs() {
         sys::signal::{Signal, kill},
         unistd::Pid,
     };
-    let jobs = ["one","two","three"].map(|id| format!("# {id}\nProduces:\n\n- `{id}`\n\n```sh run\necho partial > {id}\ntouch {id}-started\n{GATE}\n```\n"));
+    let jobs = ["one","two","three"].map(|id| format!("# {id}\nProduces:\n\n- `{id}`\n\n```sh\necho partial > {id}\ntouch {id}-started\n{GATE}\n```\n"));
     let dir = fixture(&jobs.join("\n"));
     for id in ["one", "two"] {
         fs::write(dir.path().join(id), "original").unwrap();

@@ -10,7 +10,7 @@ fn run(script: &str) -> (TempDir, Command) {
     let dir = tempdir().unwrap();
     fs::write(
         dir.path().join("methods.md"),
-        format!("# Read input\n```sh run\n{script}\n```\n"),
+        format!("# Read input\n```sh\n{script}\n```\n"),
     )
     .unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_roda"));

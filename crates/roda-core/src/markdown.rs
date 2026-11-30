@@ -156,7 +156,43 @@ fn output(content: &[Token], line: Line) -> Result<OutputDecl, Error> {
     Ok(OutputDecl { path, line })
 }
 
-/// Read top-level method sections. Quoted examples and unmarked fences are documentation.
+fn parse_fence_header(info: &str, line: Line) -> Result<Option<Shell>, Error> {
+    let mut parts = info.split_whitespace();
+    let Some(cmd) = parts.next() else {
+        return Ok(None);
+    };
+    let shell = match cmd {
+        "sh" => Shell::Sh,
+        "bash" => Shell::Bash,
+        _ => return Ok(None),
+    };
+    let mut skip = None;
+    for opt in parts {
+        let Some((key, value)) = opt.split_once('=') else {
+            return Err(line.error(ErrorKind::InvalidFenceOption(opt.to_owned())));
+        };
+        match key {
+            "skip" => {
+                if skip.is_some() {
+                    return Err(line.error(ErrorKind::RepeatedFenceOption(key.to_owned())));
+                }
+                let parsed = match value {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err(line.error(ErrorKind::InvalidFenceOption(opt.to_owned()))),
+                };
+                skip = Some(parsed);
+            }
+            _ => return Err(line.error(ErrorKind::UnknownFenceOption(key.to_owned()))),
+        }
+    }
+    if skip == Some(true) {
+        return Ok(None);
+    }
+    Ok(Some(shell))
+}
+
+/// Read top-level method sections. Non-shell fences and `skip=true` fences are documentation.
 pub fn parse(text: &str) -> Result<Runbook, Error> {
     let (yaml, body_start) = match frontmatter(text) {
         Some((yaml, end)) => (Some(yaml), end),
@@ -207,10 +243,8 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                 book.sections.push(section);
             }
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
-                let shell = match info.trim() {
-                    "sh run" => Shell::Sh,
-                    "bash run" => Shell::Bash,
-                    _ => continue,
+                let Some(shell) = parse_fence_header(info, line)? else {
+                    continue;
                 };
                 let section = book
                     .sections
