@@ -1,4 +1,6 @@
 mod cli;
+mod outputs;
+mod run;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -43,7 +45,14 @@ fn main() -> Result<()> {
                 println!("{from} → {to}");
             }
         }
-        Action::Run { .. } => anyhow::bail!("executor not yet implemented"),
+        Action::Run { .. } => {
+            let dir = std::path::Path::new(path)
+                .canonicalize()?
+                .parent()
+                .unwrap()
+                .to_owned();
+            run::run(&plan, &dir)?;
+        }
     }
     Ok(())
 }
