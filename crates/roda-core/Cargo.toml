@@ -7,5 +7,6 @@ rust-version.workspace = true
 [dependencies]
 github-slugger.workspace = true
 pulldown-cmark.workspace = true
-serde_yaml_ng.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true

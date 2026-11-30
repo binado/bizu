@@ -132,3 +132,65 @@ fn command_line_errors_have_no_document_line() {
         assert_eq!(e.to_string(), expected);
     }
 }
+
+#[test]
+fn thematic_breaks_keep_every_section_and_fence() {
+    for (doc, expected) in [
+        (
+            format!("# A\n{RUN}\n---\n# B\n{RUN}\n---\n# C\n{RUN}"),
+            vec![("a", 1), ("b", 7), ("c", 13)],
+        ),
+        // A block that does not open at byte 0 is not frontmatter.
+        (format!("\n---\n# A\n{RUN}\n---\n"), vec![("a", 3)]),
+        // A fence marker inside the YAML does not open a fence in the body.
+        (
+            format!("---\nnote: |\n  ```\n---\n# A\n{RUN}"),
+            vec![("a", 5)],
+        ),
+    ] {
+        let book = parse(&doc).unwrap();
+        let p = plan(&book, None, &Params::new()).unwrap();
+        let jobs: Vec<_> = p
+            .jobs()
+            .map(|(_, j)| (j.id.as_str(), j.line.number()))
+            .collect();
+        assert_eq!(jobs, expected, "{doc}");
+    }
+}
+
+#[test]
+fn yaml_scalars_and_keys() {
+    let book = parse("---\nroda: {params: {X: yes, Z: on}}\n---").unwrap();
+    let p = plan(&book, None, &Params::new()).unwrap();
+    assert_eq!((&*p.params()["X"], &*p.params()["Z"]), ("yes", "on"));
+
+    for (yaml, expected) in [
+        ("{X: 0755}", "YAML string"),
+        ("{Y: 1}", "Y requires a YAML string"),
+        ("{1: x}", "invalid environment parameter \"1\""),
+        ("{\"\": x}", "invalid environment"),
+    ] {
+        let message = error(&format!("---\nroda: {{params: {yaml}}}\n---"));
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[test]
+fn malformed_yaml_is_reported_on_one_line() {
+    let message = error("---\nroda: [\n---\n# A\n");
+    assert!(
+        message.starts_with("line 1: ") && message.contains("column"),
+        "{message}"
+    );
+    assert!(!message.contains('\n'), "{message}");
+}
+
+#[test]
+fn empty_frontmatter_declares_no_parameters() {
+    for doc in ["---\n---\n", "---\n# comment\n---\n"] {
+        let book = parse(&format!("{doc}# A\n{RUN}")).unwrap();
+        let p = plan(&book, None, &Params::new()).unwrap();
+        assert!(p.params().is_empty(), "{doc}");
+        assert_eq!(p.jobs().count(), 1, "{doc}");
+    }
+}

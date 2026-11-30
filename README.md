@@ -4,7 +4,7 @@ Roda reproduces results by running shell commands from a Markdown methods docume
 
 ## Installation
 
-On Unix, install from the checkout with Rust 1.88 or later.
+On Unix, install from the checkout with Rust 1.89 or later.
 
 ```sh
 cargo install --locked --path crates/roda
@@ -33,7 +33,7 @@ A file target runs the whole document. A heading target runs its selected jobs a
 - Write `Depends on:` as a paragraph followed by a bullet list of heading links. Link to a group to select its runnable descendants, or collect links under a dependency-only heading to define an aggregate.
 - Declare files with `Produces:` followed by a bullet list of file links or code spans. Code spans accept `{PARAM}` placeholders. Failed jobs restore previous outputs.
 - On `SIGINT`, `SIGTERM`, or `SIGHUP`, Roda stops running jobs, restores their outputs, and exits with 128 plus the signal number. Hangups stay ignored under `nohup`.
-- Declare string defaults under `roda.params` in YAML frontmatter. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
+- Declare string defaults under `roda.params` in YAML frontmatter. A value is a string unless YAML reads it as a number, as `true` or `false`, or as null. Quote such values, including ones with leading zeros or underscores such as `0755` and `1_000`. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
 - Set `--jobs N` to run independent sections concurrently. With multiple workers, Roda labels output lines and writes one log per job under `.roda/`.
 
 ## Caveats
