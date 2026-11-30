@@ -4,8 +4,8 @@ use crate::{
         Block, Dependency, HeadingId, Line, OutputDecl, OutputTemplate, Params, Runbook, Section,
         Shell,
     },
+    slugger::Slugger,
 };
-use github_slugger::Slugger;
 use pulldown_cmark::{CodeBlockKind, Event, MetadataBlockKind, Options, Parser, Tag};
 use serde_json::Value;
 use std::ops::Range;
