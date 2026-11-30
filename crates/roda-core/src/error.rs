@@ -50,6 +50,12 @@ pub enum ErrorKind {
     InvalidParameterName(String),
     #[error("{0} requires a YAML string")]
     NonStringParameter(String),
+    #[error("invalid fence option {0}")]
+    InvalidFenceOption(String),
+    #[error("unknown fence option {0}")]
+    UnknownFenceOption(String),
+    #[error("repeated fence option {0}")]
+    RepeatedFenceOption(String),
     #[error("run fence needs a heading")]
     FenceWithoutHeading,
     #[error("declaration needs a heading")]

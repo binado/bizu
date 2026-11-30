@@ -16,7 +16,7 @@ Produces:
 
 - `result`
 
-```sh run
+```sh
 echo partial > result
 touch ready
 i=0
@@ -117,7 +117,7 @@ fn nohup_keeps_hangups_ignored() {
 // `seq` output larger than a pipe shows that the bounded drain keeps the job's own output.
 const DETACHED: &str = r#"# A
 
-```sh run
+```sh
 perl -MPOSIX -e 'POSIX::setsid(); open my $f, ">", "detached"; sleep 6' &
 while test ! -e detached; do sleep 0.02; done
 seq 1 100000
@@ -145,7 +145,7 @@ fn detached_process_cannot_hold_a_parallel_run() {
 #[test]
 fn interrupt_does_not_wait_for_blocked_stdout() {
     let dir = fixture(
-        "# A\nProduces:\n\n- `result`\n\n```sh run\ntouch ready\nseq 1 200000\necho new > result\n```\n",
+        "# A\nProduces:\n\n- `result`\n\n```sh\ntouch ready\nseq 1 200000\necho new > result\n```\n",
     );
     // Nothing reads the piped stdout, so the copy blocks once the pipe fills.
     let child = spawn(dir.path(), roda(), "2");

@@ -14,7 +14,7 @@ Produces:
 - `result`
 - `missing`
 
-```sh run
+```sh
 echo partial > result
 (
     trap '' TERM
@@ -58,7 +58,7 @@ Produces:
 
 - `result`
 
-```sh run
+```sh
 echo foreground > result
 echo finished
 (

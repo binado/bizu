@@ -27,7 +27,7 @@ A file target runs the whole document. A heading target runs its selected jobs a
 
 ## Features
 
-- Mark shell fences with `sh run` or `bash run`. Each fence starts a fresh shell in the document directory. Roda enables `-eu` in both shells and `pipefail` in Bash.
+- Shell fences marked with `sh` or `bash` run by default. Pass `skip=true` (e.g. `sh skip=true`) to opt out. Each fence starts a fresh shell in the document directory. Roda enables `-eu` in both shells and `pipefail` in Bash.
 - Serial runs inherit stdin from a pipe or redirected file. With terminal input or `--jobs` greater than one, fences receive EOF.
 - If a fence starts work in the background to produce an output, use `wait` in that fence. Roda stops remaining processes in the job’s process group when the foreground work finishes, before checking outputs.
 - Write `Depends on:` as a paragraph followed by a bullet list of heading links. Link to a group to select its runnable descendants, or collect links under a dependency-only heading to define an aggregate.
