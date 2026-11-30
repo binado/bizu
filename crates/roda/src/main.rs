@@ -45,13 +45,13 @@ fn main() -> Result<()> {
                 println!("{from} → {to}");
             }
         }
-        Action::Run { .. } => {
+        Action::Run { jobs, .. } => {
             let dir = std::path::Path::new(path)
                 .canonicalize()?
                 .parent()
                 .unwrap()
                 .to_owned();
-            run::run(&plan, &dir)?;
+            run::run(&plan, &dir, jobs.get())?;
         }
     }
     Ok(())

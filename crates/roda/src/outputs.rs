@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use std::{
     fs,
     io::ErrorKind,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 use tempfile::TempDir;
@@ -48,7 +49,10 @@ impl<'a> Outputs<'a> {
     pub fn new(dir: &'a Path, state: &Path) -> Result<Self> {
         Ok(Self {
             dir,
-            work: tempfile::Builder::new().prefix("job-").tempdir_in(state)?,
+            work: tempfile::Builder::new()
+                .prefix("job-")
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir_in(state)?,
             entries: vec![],
         })
     }

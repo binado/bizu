@@ -148,7 +148,7 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
         expanded: vec![None; n],
         edges: BTreeSet::new(),
     };
-    let mut outputs = BTreeMap::new();
+    let mut outputs: BTreeMap<PathBuf, &JobId> = BTreeMap::new();
     let mut jobs = vec![];
     for (i, section) in sections.iter().enumerate() {
         if let Some(parent) = section.parent {
@@ -173,12 +173,17 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
                 return Err(decl.span.error("Produces: requires a run fence"));
             }
             let path = output(decl, &params)?;
-            if let Some(owner) = outputs.insert(path.clone(), &section.id) {
+            if let Some((other, owner)) = outputs
+                .iter()
+                .find(|(other, _)| path.starts_with(other) || other.starts_with(&path))
+            {
                 return Err(decl.span.error(format!(
-                    "output {} already declared by #{owner}",
-                    path.display()
+                    "output {} conflicts with {} already declared by #{owner}",
+                    path.display(),
+                    other.display()
                 )));
             }
+            outputs.insert(path.clone(), &section.id);
             paths.push(path);
         }
         if !section.blocks.is_empty() {

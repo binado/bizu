@@ -40,17 +40,17 @@ fn plain(tokens: &[Token]) -> String {
 fn metadata(text: &str, span: &Span) -> Result<Params, Error> {
     let doc: Value = serde_yaml_ng::from_str(text).map_err(|e| span.error(e.to_string()))?;
     let mut params = Params::new();
+    for key in ["matrix", "loop"] {
+        if doc.get(key).is_some() || doc.get("roda").and_then(|r| r.get(key)).is_some() {
+            return Err(span.error(format!("{key} is reserved for v2")));
+        }
+    }
     let Some(roda) = doc.get("roda") else {
         return Ok(params);
     };
     let roda = roda
         .as_mapping()
         .ok_or_else(|| span.error("roda must be a mapping"))?;
-    for key in ["matrix", "loop"] {
-        if roda.contains_key(key) {
-            return Err(span.error(format!("{key} is reserved for v2")));
-        }
-    }
     if let Some(values) = roda.get("params") {
         for (key, val) in values
             .as_mapping()

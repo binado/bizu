@@ -1,11 +1,38 @@
 # Roda
 
-Roda reproduces results from shell commands embedded in a Markdown methods document.
+Roda reproduces results by running shell commands from a Markdown methods document in dependency order.
 
 ## Installation
 
-From the checkout, run `cargo install --locked --path crates/roda` with Rust 1.88 or later.
+On Unix, install from the checkout with Rust 1.88 or later.
+
+```sh
+cargo install --locked --path crates/roda
+```
 
 ## Usage
 
-Run `roda --help` to see the available commands.
+Try the [example paper](crates/roda/tests/fixtures/paper/methods.md) in a temporary directory.
+
+```sh
+paper=$(mktemp -d)
+cp crates/roda/tests/fixtures/paper/methods.md "$paper/"
+cd "$paper"
+roda list methods.md
+roda plan 'methods.md#figure-2'
+roda run 'methods.md#main-results' --jobs 2 --set MIN_COVERAGE=0.90
+```
+
+A file target runs the whole document. A heading target runs its selected jobs and their prerequisites. Each invocation reruns shared prerequisites once.
+
+## Features
+
+- Mark shell fences with `sh run` or `bash run`. Each fence starts a fresh shell in the document directory. Roda enables `-eu` in both shells and `pipefail` in Bash.
+- Write `Depends on:` as a paragraph followed by a bullet list of heading links. Link to a group to select its runnable descendants, or collect links under a dependency-only heading to define an aggregate.
+- Declare files with `Produces:` followed by a bullet list of file links or code spans. Code spans accept `{PARAM}` placeholders. Failed jobs restore previous outputs.
+- Declare string defaults under `roda.params` in YAML frontmatter. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
+- Set `--jobs N` to run independent sections concurrently. With multiple workers, Roda labels output lines and writes one log per job under `.roda/`.
+
+## Caveats
+
+Run trusted documents. Keep outputs in ordinary files beneath the document directory. Roda reserves `.roda/` for logs and temporary backups. Concurrent invocations in the same document directory are unsupported. Put loops inside scripts or invoke Roda once per parameter value.
