@@ -1,0 +1,27 @@
+# AGENTS.md
+
+This file provides guidance to AI Agents when working with code in this repository.
+
+Roda reproduces results by running shell fences from a Markdown methods document in dependency order. It is Unix only. [README.md](README.md) defines the user-facing behavior, so update it when that behavior changes.
+
+## Commands
+
+Tasks are defined in `mise.toml`.
+
+```sh
+mise run ci            # fmt-check, clippy (-D warnings), test, build, docs (-D warnings)
+mise run fmt           # apply formatting
+mise run clippy
+mise run test
+
+cargo test --locked -p roda --test cli figure_plan_launches_no_shell   # one integration test
+cargo test --locked -p roda-core --test planning                       # one test file
+cargo run -p roda -- plan 'crates/roda/tests/fixtures/paper/methods.md#figure-2'
+```
+
+`roda run` writes outputs and `.roda/` into the document's directory. To try it on the example paper, first copy `methods.md` to a temporary directory.
+
+## Guidelines
+
+- Use conventional commits for commit messages.
+- Don't enforce invariants or patterns with comments. Those should be manifested in the type design
