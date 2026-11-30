@@ -32,6 +32,7 @@ A file target runs the whole document. A heading target runs its selected jobs a
 - If a fence starts work in the background to produce an output, use `wait` in that fence. Roda stops remaining processes in the job’s process group when the foreground work finishes, before checking outputs.
 - Write `Depends on:` as a paragraph followed by a bullet list of heading links. Link to a group to select its runnable descendants, or collect links under a dependency-only heading to define an aggregate.
 - Declare files with `Produces:` followed by a bullet list of file links or code spans. Code spans accept `{PARAM}` placeholders. Failed jobs restore previous outputs.
+- On `SIGINT`, `SIGTERM`, or `SIGHUP`, Roda stops running jobs, restores their outputs, and exits with 128 plus the signal number. Hangups stay ignored under `nohup`.
 - Declare string defaults under `roda.params` in YAML frontmatter. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
 - Set `--jobs N` to run independent sections concurrently. With multiple workers, Roda labels output lines and writes one log per job under `.roda/`.
 

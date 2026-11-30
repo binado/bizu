@@ -1,39 +1,49 @@
-use std::{collections::BTreeMap, fmt, ops::Range};
+use crate::error::{Error, ErrorKind};
+use std::{collections::BTreeMap, fmt};
 
 pub type Params = BTreeMap<String, String>;
 
-#[derive(Clone, Debug)]
-pub struct Span {
-    pub bytes: Range<usize>,
-    pub line: usize,
-}
+/// A one-based line in the methods document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Line(pub(crate) usize);
 
-#[derive(Debug, thiserror::Error)]
-#[error("line {}: {message}", span.line)]
-pub struct Error {
-    pub span: Span,
-    pub message: String,
-}
+impl Line {
+    pub fn number(self) -> usize {
+        self.0
+    }
 
-impl Span {
-    pub(crate) fn error(&self, message: impl Into<String>) -> Error {
-        Error {
-            span: self.clone(),
-            message: message.into(),
-        }
+    pub(crate) fn error(self, kind: ErrorKind) -> Error {
+        Error::Document { line: self, kind }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct JobId(pub String);
+impl fmt::Display for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}", self.0)
+    }
+}
 
-impl fmt::Display for JobId {
+/// The fragment that identifies a heading, without its leading `#`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HeadingId(String);
+
+impl HeadingId {
+    pub(crate) fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for HeadingId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shell {
     Sh,
     Bash,
@@ -43,30 +53,66 @@ pub enum Shell {
 pub struct Block {
     pub shell: Shell,
     pub script: String,
-    pub span: Span,
+    pub line: Line,
 }
 
 #[derive(Debug)]
-pub struct Declaration {
-    pub value: String,
-    pub template: bool,
-    pub span: Span,
+pub(crate) struct Dependency {
+    pub target: HeadingId,
+    pub line: Line,
+}
+
+#[derive(Debug)]
+pub(crate) enum OutputTemplate {
+    /// A link destination, used verbatim.
+    Literal(String),
+    /// A code span that may contain `{PARAM}` placeholders.
+    Template(String),
+}
+
+#[derive(Debug)]
+pub(crate) struct OutputDecl {
+    pub path: OutputTemplate,
+    pub line: Line,
 }
 
 #[derive(Debug)]
 pub struct Section {
-    pub id: JobId,
-    pub title: String,
-    pub level: usize,
-    pub parent: Option<usize>,
-    pub span: Span,
-    pub blocks: Vec<Block>,
-    pub dependencies: Vec<Declaration>,
-    pub outputs: Vec<Declaration>,
+    pub(crate) id: HeadingId,
+    pub(crate) title: String,
+    pub(crate) level: usize,
+    /// Index of an earlier section in the same runbook.
+    pub(crate) parent: Option<usize>,
+    pub(crate) line: Line,
+    pub(crate) blocks: Vec<Block>,
+    pub(crate) dependencies: Vec<Dependency>,
+    pub(crate) outputs: Vec<OutputDecl>,
 }
 
-#[derive(Default, Debug)]
+impl Section {
+    pub fn id(&self) -> &HeadingId {
+        &self.id
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn line(&self) -> Line {
+        self.line
+    }
+}
+
+/// A parsed methods document. Only [`parse`](crate::parse) builds one.
+#[derive(Debug)]
 pub struct Runbook {
-    pub params: Params,
-    pub sections: Vec<Section>,
+    pub(crate) params: Params,
+    pub(crate) sections: Vec<Section>,
+}
+
+impl Runbook {
+    /// Sections in document order.
+    pub fn sections(&self) -> &[Section] {
+        &self.sections
+    }
 }

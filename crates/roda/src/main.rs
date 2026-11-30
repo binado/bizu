@@ -1,4 +1,6 @@
+mod capture;
 mod cli;
+mod interrupt;
 mod outputs;
 mod run;
 
@@ -6,9 +8,14 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{Action, Cli};
 use roda_core::{Params, parse, plan};
-use std::fs;
+use run::RunOutcome;
+use std::{
+    fs,
+    io::{self, Write},
+    process::ExitCode,
+};
 
-fn main() -> Result<()> {
+fn main() -> Result<ExitCode> {
     let action = Cli::parse().command;
     let (path, fragment, overrides) = match &action {
         Action::List { document } => (document.as_str(), None, Params::new()),
@@ -25,23 +32,23 @@ fn main() -> Result<()> {
     let plan = plan(&book, fragment, &overrides).with_context(|| path.to_owned())?;
     match action {
         Action::List { .. } => {
-            for s in &book.sections {
-                if plan.selectable.contains(&s.id) {
-                    println!("#{}\t{}\t{}:{}", s.id, s.title, path, s.span.line);
+            for s in book.sections() {
+                if plan.selectable().contains(s.id()) {
+                    println!("#{}\t{}\t{}:{}", s.id(), s.title(), path, s.line().number());
                 }
             }
         }
         Action::Plan(_) => {
-            for (k, v) in &plan.params {
+            for (k, v) in plan.params() {
                 println!("param {k}={v}");
             }
-            for job in &plan.jobs {
-                println!("job {}\t{}:{}", job.id, path, job.span.line);
+            for (_, job) in plan.jobs() {
+                println!("job {}\t{}:{}", job.id, path, job.line.number());
                 for output in &job.outputs {
-                    println!("  produces {}", output.display());
+                    println!("  produces {output}");
                 }
             }
-            for (from, to) in &plan.edges {
+            for (from, to) in plan.edges() {
                 println!("{from} → {to}");
             }
         }
@@ -51,8 +58,12 @@ fn main() -> Result<()> {
                 .parent()
                 .unwrap()
                 .to_owned();
-            run::run(&plan, &dir, jobs.get())?;
+            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir, jobs.get())? {
+                // The terminal can be gone after a hangup, so a failed write must not panic.
+                let _ = writeln!(io::stderr(), "interrupted by {signal}");
+                return Ok(ExitCode::from(128 + signal as u8));
+            }
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

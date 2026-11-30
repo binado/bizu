@@ -52,12 +52,15 @@ fn declarations_and_invalid_graphs() {
 fn parameters_and_collisions() {
     let book = parse(&format!("---\nroda: {{params: {{SITE: north, PATH: /bin}}}}\n---\n# A\nProduces:\n\n- `out/{{SITE}}`\n\n{RUN}\n# B\nProduces:\n\n- [south](out/south)\n\n{RUN}")).unwrap();
     let p = plan(&book, Some("a"), &Params::new()).unwrap();
-    assert_eq!(p.jobs[0].outputs[0].to_str(), Some("out/north"));
+    assert_eq!(
+        p.jobs().next().unwrap().1.outputs[0].to_string(),
+        "out/north"
+    );
     let overrides = Params::from([("SITE".into(), "south".into())]);
     assert!(
         plan(&book, Some("a"), &overrides)
             .unwrap_err()
-            .message
+            .to_string()
             .contains("already declared")
     );
 }
@@ -74,11 +77,11 @@ fn nested_targets_duplicates_and_order() {
         .unwrap();
         for (target, count) in [("group", 2), ("sample-1", 1), ("final", 3)] {
             let p = plan(&book, Some(target), &Params::new()).unwrap();
-            assert_eq!(p.jobs.len(), count);
+            assert_eq!(p.jobs().count(), count);
             let edges: Vec<_> = p
-                .edges
-                .iter()
-                .map(|(a, b)| (a.0.as_str(), b.0.as_str()))
+                .edges()
+                .into_iter()
+                .map(|(a, b)| (a.as_str(), b.as_str()))
                 .collect();
             if target == "final" {
                 assert_eq!(edges, [("other", "final"), ("sample-1", "final")]);
@@ -86,5 +89,46 @@ fn nested_targets_duplicates_and_order() {
                 assert!(edges.is_empty());
             }
         }
+    }
+}
+
+#[test]
+fn thematic_breaks_are_not_frontmatter() {
+    let book = parse(&format!(
+        "---\nroda: {{params: {{X: kept}}}}\n---\n# A\n{RUN}\n---\ntitle: z\n---\n\n---\n# B\n---\n{RUN}"
+    ))
+    .unwrap();
+    let p = plan(&book, None, &Params::new()).unwrap();
+    assert_eq!(p.params()["X"], "kept");
+    let jobs: Vec<_> = p
+        .jobs()
+        .map(|(_, j)| (j.id.as_str(), j.line.number()))
+        .collect();
+    assert_eq!(jobs, [("a", 4), ("b", 14)]);
+}
+
+#[test]
+fn opening_thematic_break_without_frontmatter() {
+    for doc in [
+        format!("---\n\n# A\n{RUN}\n---\n"),
+        format!("---\n# A\n{RUN}"),
+    ] {
+        let book = parse(&doc).unwrap();
+        assert_eq!(book.sections()[0].id().as_str(), "a");
+    }
+    let crlf = parse("---\r\nroda: {params: {X: a}}\r\n---\r\n# A\r\n").unwrap();
+    assert_eq!(crlf.sections()[0].line().number(), 4);
+}
+
+#[test]
+fn command_line_errors_have_no_document_line() {
+    let book = parse(&format!("# A\n{RUN}")).unwrap();
+    let overrides = Params::from([("X".into(), "1".into())]);
+    for (fragment, params, expected) in [
+        (None, &overrides, "unknown parameter X"),
+        (Some("nope"), &Params::new(), "unknown heading #nope"),
+    ] {
+        let e = plan(&book, fragment, params).unwrap_err();
+        assert_eq!(e.to_string(), expected);
     }
 }

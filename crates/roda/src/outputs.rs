@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use roda_core::OutputPath;
 use std::{
     fs,
     io::ErrorKind,
@@ -21,9 +22,9 @@ pub fn private_dir(dir: &Path) -> Result<PathBuf> {
 }
 
 // Check each existing parent before moving or removing anything at this path.
-fn check_parents(dir: &Path, path: &Path) -> Result<()> {
+fn check_parents(dir: &Path, path: &OutputPath) -> Result<()> {
     let mut parent = dir.to_owned();
-    for part in path.parent().unwrap().components() {
+    for part in path.parent().components() {
         parent.push(part);
         match fs::symlink_metadata(&parent) {
             Ok(m) if m.is_dir() => (),
@@ -42,7 +43,7 @@ pub struct Outputs<'a> {
     dir: &'a Path,
     pub work: TempDir,
     // A registered entry has either been moved successfully or was absent.
-    entries: Vec<(PathBuf, Option<PathBuf>)>,
+    entries: Vec<(OutputPath, Option<PathBuf>)>,
 }
 
 impl<'a> Outputs<'a> {
@@ -57,7 +58,7 @@ impl<'a> Outputs<'a> {
         })
     }
 
-    pub fn stage(&mut self, paths: &[PathBuf]) -> Result<()> {
+    pub fn stage(&mut self, paths: &[OutputPath]) -> Result<()> {
         for path in paths {
             check_parents(self.dir, path)?;
             let original = self.dir.join(path);
@@ -70,7 +71,7 @@ impl<'a> Outputs<'a> {
                     fs::rename(&original, &backup)?;
                     Some(backup)
                 }
-                Ok(_) => bail!("output {} must be a regular file", path.display()),
+                Ok(_) => bail!("output {path} must be a regular file"),
                 Err(e) if e.kind() == ErrorKind::NotFound => None,
                 Err(e) => return Err(e.into()),
             };
@@ -83,7 +84,7 @@ impl<'a> Outputs<'a> {
         for (path, _) in &self.entries {
             check_parents(self.dir, path)?;
             if !fs::symlink_metadata(self.dir.join(path)).is_ok_and(|m| m.is_file()) {
-                bail!("missing declared output file {}", path.display());
+                bail!("missing declared output file {path}");
             }
         }
         Ok(())
@@ -109,7 +110,7 @@ impl<'a> Outputs<'a> {
                 Ok(())
             })();
             if let Err(e) = result {
-                failures.push(format!("{}: {e:#}", path.display()));
+                failures.push(format!("{path}: {e:#}"));
             }
         }
         if !failures.is_empty() {
