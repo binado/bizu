@@ -84,9 +84,13 @@ fn copy(mut read: PipeReader, mut log: File, label: &str, closing: &AtomicBool) 
         if closing {
             remaining = remaining.saturating_sub(count);
         }
-        log.write_all(&chunk[..count])?;
-        pending.extend_from_slice(&chunk[..count]);
-        if let Some(end) = pending.iter().rposition(|&b| b == b'\n') {
+        let received = &chunk[..count];
+        log.write_all(received)?;
+        let held = pending.len();
+        pending.extend_from_slice(received);
+        // The held bytes are an unfinished line, so only the new bytes can end one.
+        if let Some(newline) = received.iter().rposition(|&b| b == b'\n') {
+            let end = held + newline;
             print_lines(label, &pending[..=end])?;
             pending.drain(..=end);
         }
