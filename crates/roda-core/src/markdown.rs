@@ -6,8 +6,8 @@ use crate::{
     },
 };
 use github_slugger::Slugger;
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
-use serde_yaml_ng::Value;
+use pulldown_cmark::{CodeBlockKind, Event, MetadataBlockKind, Options, Parser, Tag};
+use serde_json::Value;
 use std::ops::Range;
 
 type Token<'a> = (Event<'a>, Range<usize>);
@@ -43,32 +43,32 @@ fn plain(tokens: &[Token]) -> String {
     s
 }
 
-/// Split YAML frontmatter from the document body. Only an opening `---` at byte 0 counts, so
-/// later thematic breaks stay in the body.
-fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
-    let mut lines = text.split_inclusive('\n');
-    let Some(open) = lines.next().filter(|l| l.trim_end() == "---") else {
-        return (None, text);
+/// The YAML frontmatter and the offset where the body starts. Only an opening `---` at byte 0
+/// counts. Apply the option to this pass alone, because it also matches blocks later in a document.
+fn frontmatter(text: &str) -> Option<(String, usize)> {
+    let mut events =
+        Parser::new_ext(text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS).into_offset_iter();
+    let (Event::Start(Tag::MetadataBlock(MetadataBlockKind::YamlStyle)), range) = events.next()?
+    else {
+        return None;
     };
-    let mut end = open.len();
-    for (i, line) in lines.enumerate() {
-        let closes = matches!(line.trim_end(), "---" | "...");
-        if closes {
-            return (Some(&text[open.len()..end]), &text[end + line.len()..]);
-        }
-        // A blank line after the opening marker makes it a thematic break.
-        if i == 0 && line.trim().is_empty() {
-            break;
-        }
-        end += line.len();
+    if range.start != 0 {
+        return None;
     }
-    (None, text)
+    let yaml = events
+        .map_while(|(event, _)| match event {
+            Event::Text(t) => Some(t.into_string()),
+            _ => None,
+        })
+        .collect();
+    Some((yaml, range.end))
 }
 
 fn metadata(text: &str) -> Result<Params, Error> {
     let line = Line(1);
-    let doc: Value =
-        serde_yaml_ng::from_str(text).map_err(|e| line.error(ErrorKind::Yaml(e.to_string())))?;
+    let options = serde_saphyr::options! { strict_booleans: true };
+    let doc: Value = serde_saphyr::from_str_with_options(text, options)
+        .map_err(|e| line.error(ErrorKind::Yaml(e.without_snippet().to_string())))?;
     let mut params = Params::new();
     for key in ["matrix", "loop"] {
         if doc.get(key).is_some() || doc.get("roda").and_then(|r| r.get(key)).is_some() {
@@ -79,16 +79,15 @@ fn metadata(text: &str) -> Result<Params, Error> {
         return Ok(params);
     };
     let roda = roda
-        .as_mapping()
+        .as_object()
         .ok_or_else(|| line.error(ErrorKind::ExpectedMapping("roda")))?;
     if let Some(values) = roda.get("params") {
         for (key, val) in values
-            .as_mapping()
+            .as_object()
             .ok_or_else(|| line.error(ErrorKind::ExpectedMapping("params")))?
         {
-            let name = key.as_str().unwrap_or_default();
-            if name.is_empty()
-                || !name.bytes().enumerate().all(|(i, b)| {
+            if key.is_empty()
+                || !key.bytes().enumerate().all(|(i, b)| {
                     b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())
                 })
             {
@@ -96,8 +95,8 @@ fn metadata(text: &str) -> Result<Params, Error> {
             }
             let val = val
                 .as_str()
-                .ok_or_else(|| line.error(ErrorKind::NonStringParameter(name.to_owned())))?;
-            params.insert(name.to_owned(), val.to_owned());
+                .ok_or_else(|| line.error(ErrorKind::NonStringParameter(key.clone())))?;
+            params.insert(key.clone(), val.to_owned());
         }
     }
     Ok(params)
@@ -159,16 +158,23 @@ fn output(content: &[Token], line: Line) -> Result<OutputDecl, Error> {
 
 /// Read top-level method sections. Quoted examples and unmarked fences are documentation.
 pub fn parse(text: &str) -> Result<Runbook, Error> {
-    let (frontmatter, body) = split_frontmatter(text);
-    let first_line = 1 + text[..text.len() - body.len()].matches('\n').count();
-    let newlines: Vec<_> = body.match_indices('\n').map(|(i, _)| i).collect();
-    let line_at = |r: &Range<usize>| Line(first_line + newlines.partition_point(|&n| n < r.start));
-    let events: Vec<_> = Parser::new_ext(body, Options::ENABLE_STRIKETHROUGH)
+    let (yaml, body_start) = match frontmatter(text) {
+        Some((yaml, end)) => (Some(yaml), end),
+        None => (None, 0),
+    };
+    let newlines: Vec<_> = text.match_indices('\n').map(|(i, _)| i).collect();
+    let line_at = |r: &Range<usize>| Line(1 + newlines.partition_point(|&n| n < r.start));
+    let events: Vec<_> = Parser::new_ext(&text[body_start..], Options::ENABLE_STRIKETHROUGH)
         .into_offset_iter()
+        .map(|(event, r)| (event, r.start + body_start..r.end + body_start))
         .collect();
     let mut tokens = events.as_slice();
     let mut book = Runbook {
-        params: frontmatter.map(metadata).transpose()?.unwrap_or_default(),
+        params: yaml
+            .as_deref()
+            .map(metadata)
+            .transpose()?
+            .unwrap_or_default(),
         sections: vec![],
     };
     let mut slugger = Slugger::default();
@@ -218,7 +224,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
             }
             Event::Start(Tag::Paragraph) => {
                 const FOR_EACH: &str = "For each:";
-                let raw = body[range.clone()].trim();
+                let raw = text[range.clone()].trim();
                 let mut lines = raw.lines().map(str::trim);
                 let label = lines.find_map(|l| match l {
                     FOR_EACH => Some(None),
