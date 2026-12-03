@@ -1,6 +1,6 @@
 # Design: a layered Markdown runner
 
-Status: accepted, not yet implemented.
+Status: implemented. The notes at the end of the roda-exec section list where the code departs from this design.
 
 Ensaio, formerly roda, began as one grammar: methods documents whose shell fences run in dependency order. The same machinery fits other consumers, most immediately the `mdtest` harness from `binado/knf`, ported here as `prova`. That harness runs command-line tests written as Markdown and is modelled on ty's mdtest. This document splits ensaio into layers so that each grammar is a thin crate over a shared, grammar-agnostic core.
 
@@ -42,7 +42,7 @@ pub struct Fence { lang: Option<String>, attrs: Attrs, body: Span, span: Span }
 
 ### Core syntax
 
-These are the only rules that every grammar shares. They belong in the README once implemented.
+These are the only rules that every grammar shares. The README documents them for users.
 
 **Labels.** A label is a paragraph that is a single line ending in `:` and is immediately followed by a block (a list or a fence). The text before the colon is either plain text (`Depends on:`) or a single code span (`` `stdout`: ``).
 

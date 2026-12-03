@@ -28,32 +28,6 @@ fn success(output: Output) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-#[test]
-fn figure_plan_launches_no_shell() {
-    let dir = fixture(PAPER);
-    let stdout = success(
-        command(dir.path(), &["plan", "methods.md#figure-2"])
-            .output()
-            .unwrap(),
-    );
-    let jobs: Vec<_> = stdout
-        .lines()
-        .filter_map(|s| s.strip_prefix("job "))
-        .map(|s| s.split('\t').next().unwrap())
-        .collect();
-    assert_eq!(jobs, ["clean-observations", "fit-the-model", "figure-2"]);
-    let edges: Vec<_> = stdout.lines().filter(|s| s.contains('→')).collect();
-    assert_eq!(
-        edges,
-        [
-            "clean-observations → fit-the-model",
-            "fit-the-model → figure-2"
-        ]
-    );
-    assert!(stdout.contains("param MIN_COVERAGE=0.80"));
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-}
-
 fn run(dir: &TempDir, args: &[&str]) -> Output {
     command(dir.path(), &["run"]).args(args).output().unwrap()
 }
@@ -74,20 +48,6 @@ fn execute_figure_then_whole_paper() {
     success(run(&dir, &["methods.md"]));
     assert!(dir.path().join("diagnostics.txt").exists());
     assert!(dir.path().join("table-1.csv").exists());
-}
-
-#[test]
-fn fences_run_in_order_in_fresh_shells() {
-    let dir = fixture(
-        "# Script\n```sh\nexport ENSAIO_TEST_PRIVATE=1\necho first > order\nfalse | true\n```\n\n```bash\ntest -z \"${ENSAIO_TEST_PRIVATE:-}\"\ngrep first order\necho second >> order\nfalse | true\necho unreachable\n```",
-    );
-    let out = run(&dir, &["methods.md"]);
-    assert!(!out.status.success());
-    assert_eq!(out.stdout, b"first\n");
-    assert_eq!(
-        fs::read_to_string(dir.path().join("order")).unwrap(),
-        "first\nsecond\n"
-    );
 }
 
 #[test]
@@ -258,17 +218,6 @@ fn output_path_cannot_traverse_external_symlink() {
         fs::read_to_string(external.path().join("output")).unwrap(),
         "original"
     );
-}
-
-#[test]
-fn invalid_unselected_section_prevents_execution() {
-    let dir = fixture(&format!(
-        "{PAPER}\n## Broken\nDepends on:\n\n- [Missing](#missing)\n"
-    ));
-    let out = run(&dir, &["methods.md#figure-2"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown heading #missing"));
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[test]

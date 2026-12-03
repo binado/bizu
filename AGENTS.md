@@ -16,6 +16,7 @@ mise run test
 
 cargo test --locked -p ensaio --test cli figure_plan_launches_no_shell   # one integration test
 cargo test --locked -p ensaio-dag --test planning                        # one test file
+MDTEST_UPDATE=1 cargo test --locked -p ensaio --test prova               # rewrite expected output in tests/prova/*.md
 cargo run -p ensaio --bin ens -- plan 'crates/ensaio/tests/fixtures/paper/methods.md#figure-2'
 ```
 
