@@ -200,9 +200,26 @@ All five crates live in this repository, at least until roda-core's API is stabl
 
 roda-dag stays a separate crate even though only the CLI uses it, because the crate boundary stops it from reaching into roda-core internals. `cargo publish` requires path dependencies to be published, so publishing the CLI means publishing roda-dag, roda-core and roda-exec as well. mdtest is published for other projects such as knf. It moves to its own repository only if it gains users and a release cadence of its own.
 
+## Naming
+
+The project will be renamed from roda to **ensaio**. In Portuguese the word means a rehearsal, an essay, and a scientific trial or assay, which covers both a methods document and a test fixture. The binary is **`ens`**, the same split as ripgrep and `rg`:
+
+| Today | After the rename |
+|---|---|
+| `roda` (CLI crate and binary) | `ensaio` crate, with `[[bin]] name = "ens"` |
+| `roda-core` | `ensaio-core` |
+| `roda-exec` | `ensaio-exec` |
+| `roda-dag` | `ensaio-dag` |
+| `roda:` frontmatter key | `ensaio:` |
+| `.roda/` state directory | `.ensaio/` |
+
+`ensaio` was free on crates.io as of 2026-12-03. The `ens` crate is taken, which does not matter because users install `ensaio`. No command or Homebrew formula is named `ens`, and nothing on a typical PATH starts with `ens`. One drawback: "ENS" also names the Ethereum Name Service, so people should find the tool by searching for "ensaio".
+
+This document keeps the roda names until the rename happens.
+
 ## Open questions
 
-- Crate names, in particular `roda-dag` or `roda-methods`, and the name mdtest is published under.
-- Renaming the project to `bora`. On crates.io, `bora` is taken (an unrelated 0.0.1 crate from 2022), while `bora-core`, `bora-exec`, `bora-dag`, `bora-mdtest` and `bora-cli` are free. The CLI could be published as `bora-cli` with a `bora` binary.
+- The name mdtest is published under. `prova` (Portuguese for proof, test or exam) was free on crates.io.
+- When to rename: before or after the crate split.
 - Once knf depends on the published mdtest, roda-core and roda-exec need semver discipline before the CLI does.
 - Whether to give `{…}` info strings a meaning, and TOML frontmatter.
