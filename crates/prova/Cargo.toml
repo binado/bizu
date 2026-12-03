@@ -1,0 +1,13 @@
+[package]
+name = "prova"
+description = "Markdown fixture harness for command-line tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ensaio-core.workspace = true
+ensaio-exec.workspace = true
+shlex.workspace = true
+similar.workspace = true
+tempfile.workspace = true
