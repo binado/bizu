@@ -1,4 +1,5 @@
-use crate::error::{Error, ErrorKind};
+use super::error::{Error, ErrorKind};
+pub use crate::HeadingId;
 use std::{collections::BTreeMap, fmt};
 
 pub type Params = BTreeMap<String, String>;
@@ -20,26 +21,6 @@ impl Line {
 impl fmt::Display for Line {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "line {}", self.0)
-    }
-}
-
-/// The fragment that identifies a heading, without its leading `#`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HeadingId(String);
-
-impl HeadingId {
-    pub(crate) fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for HeadingId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
     }
 }
 
@@ -80,7 +61,6 @@ pub(crate) struct OutputDecl {
 pub struct Section {
     pub(crate) id: HeadingId,
     pub(crate) title: String,
-    pub(crate) level: usize,
     /// Index of an earlier section in the same runbook.
     pub(crate) parent: Option<usize>,
     pub(crate) line: Line,

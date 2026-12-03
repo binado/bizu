@@ -29,6 +29,12 @@ impl Slugger {
         self.seen.insert(candidate.clone());
         candidate
     }
+
+    /// Reserve an explicit `{#id}` so that later slugs do not repeat it.
+    pub(crate) fn claim(&mut self, id: &str) -> String {
+        self.seen.insert(id.to_owned());
+        id.to_owned()
+    }
 }
 
 #[cfg(test)]

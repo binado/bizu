@@ -1,4 +1,4 @@
-use crate::runbook::{HeadingId, Line};
+use super::runbook::{HeadingId, Line};
 use std::fmt;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,12 +17,12 @@ pub enum Error {
 
 /// A paragraph that introduces a declaration list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Label {
+pub enum Declaration {
     DependsOn,
     Produces,
 }
 
-impl Label {
+impl Declaration {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::DependsOn => "Depends on:",
@@ -31,7 +31,7 @@ impl Label {
     }
 }
 
-impl fmt::Display for Label {
+impl fmt::Display for Declaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -61,13 +61,13 @@ pub enum ErrorKind {
     #[error("declaration needs a heading")]
     DeclarationWithoutHeading,
     #[error("{0} must be a standalone paragraph")]
-    LabelNotStandalone(Label),
+    LabelNotStandalone(Declaration),
     #[error("{0} requires a bullet list")]
-    ExpectedBulletList(Label),
+    ExpectedBulletList(Declaration),
     #[error("repeated {0}")]
-    RepeatedLabel(Label),
+    RepeatedLabel(Declaration),
     #[error("invalid {0} item")]
-    InvalidItem(Label),
+    InvalidItem(Declaration),
     #[error("extra content in declaration item")]
     ExtraItemContent,
     #[error("expected one link per item")]

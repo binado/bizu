@@ -1,11 +1,26 @@
-//! Parse executable Markdown and resolve its explicit dependency graph.
-mod error;
-mod markdown;
-mod plan;
-mod runbook;
+//! Read Markdown into sections of fences, labels and lists, match them against a grammar, and
+//! rewrite spans of the source. The [`methods`] grammar resolves the dependency graph of a
+//! methods document.
+mod attrs;
+mod diagnostic;
+mod document;
+mod frontmatter;
+pub mod methods;
+mod rewrite;
 mod slugger;
+mod walk;
 
-pub use error::{Error, ErrorKind, Label};
-pub use markdown::parse;
-pub use plan::{Job, JobIndex, OutputPath, Plan, plan};
-pub use runbook::{Block, HeadingId, Line, Params, Runbook, Section, Shell};
+pub use attrs::{AttrError, Attrs};
+pub use diagnostic::Diagnostic;
+pub use document::{
+    Annotated, Document, Fence, Heading, HeadingId, Inline, Item, Label, List, Node, Section,
+    SectionId, Span,
+};
+pub use frontmatter::{Frontmatter, FrontmatterError};
+pub use rewrite::{Overlap, Rewriter, fence};
+pub use walk::{Event, Grammar, Pattern, Unclaimed, UnclaimedNode};
+
+pub use methods::{
+    Block, Declaration, Error, ErrorKind, Job, JobIndex, Line, OutputPath, Params, Plan, Runbook,
+    Shell, parse, plan,
+};

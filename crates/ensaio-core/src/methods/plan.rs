@@ -1,4 +1,4 @@
-use crate::{
+use super::{
     error::{Error, ErrorKind},
     runbook::{Block, HeadingId, Line, OutputDecl, OutputTemplate, Params, Runbook, Section},
 };
