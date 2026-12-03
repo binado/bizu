@@ -32,7 +32,7 @@ while test ! -e ready; do sleep 0.02; done
 "#,
         )
         .unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_roda"))
+        let output = Command::new(env!("CARGO_BIN_EXE_ens"))
             .args(["run", "methods.md", "--jobs", jobs])
             .current_dir(dir.path())
             .output()
@@ -72,7 +72,7 @@ while test ! -e ready; do sleep 0.02; done
 "#,
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_roda"))
+    let output = Command::new(env!("CARGO_BIN_EXE_ens"))
         .args(["run", "methods.md", "--jobs", "2"])
         .current_dir(dir.path())
         .output()

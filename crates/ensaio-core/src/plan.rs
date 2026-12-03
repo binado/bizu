@@ -8,7 +8,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-/// A normalized path below the document directory and outside `.roda`.
+/// A normalized path below the document directory and outside `.ensaio`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OutputPath(PathBuf);
 
@@ -33,7 +33,7 @@ impl OutputPath {
             }
         }
         if path.as_os_str().is_empty()
-            || path.starts_with(".roda")
+            || path.starts_with(".ensaio")
             || value.contains("://")
             || value.starts_with('#')
             || value.ends_with('/')

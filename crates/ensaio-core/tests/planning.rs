@@ -1,4 +1,4 @@
-use roda_core::{Params, parse, plan};
+use ensaio_core::{Params, parse, plan};
 const RUN: &str = "```sh\ntrue\n```\n";
 
 fn error(doc: &str) -> String {
@@ -18,11 +18,11 @@ fn declarations_and_invalid_graphs() {
         ("# A\nProduces:\n\n- `a`\n\nProduces:\n\n- `b`", "repeated"),
         ("# A\nProduces:\n\n- `a`", "requires a run fence"),
         ("# A\nFor each:\n", "reserved"),
-        ("---\nroda: {matrix: {}}\n---", "reserved"),
-        ("---\nroda: {loop: {}}\n---", "reserved"),
-        ("---\nroda: {params: {X: 0.80}}\n---", "YAML string"),
-        ("---\nroda: {params: {X: false}}\n---", "YAML string"),
-        ("---\nroda: {params: {1X: x}}\n---", "invalid environment"),
+        ("---\nensaio: {matrix: {}}\n---", "reserved"),
+        ("---\nensaio: {loop: {}}\n---", "reserved"),
+        ("---\nensaio: {params: {X: 0.80}}\n---", "YAML string"),
+        ("---\nensaio: {params: {X: false}}\n---", "YAML string"),
+        ("---\nensaio: {params: {1X: x}}\n---", "invalid environment"),
         ("# A\nDepends on:\n\n- [B](#b)", "unknown heading"),
         (
             "# A\nDepends on:\n\n- [B](#b)\n\n# B\nDepends on:\n\n- [A](#a)",
@@ -50,7 +50,7 @@ fn declarations_and_invalid_graphs() {
 
 #[test]
 fn parameters_and_collisions() {
-    let book = parse(&format!("---\nroda: {{params: {{SITE: north, PATH: /bin}}}}\n---\n# A\nProduces:\n\n- `out/{{SITE}}`\n\n{RUN}\n# B\nProduces:\n\n- [south](out/south)\n\n{RUN}")).unwrap();
+    let book = parse(&format!("---\nensaio: {{params: {{SITE: north, PATH: /bin}}}}\n---\n# A\nProduces:\n\n- `out/{{SITE}}`\n\n{RUN}\n# B\nProduces:\n\n- [south](out/south)\n\n{RUN}")).unwrap();
     let p = plan(&book, Some("a"), &Params::new()).unwrap();
     assert_eq!(
         p.jobs().next().unwrap().1.outputs[0].to_string(),
@@ -95,7 +95,7 @@ fn nested_targets_duplicates_and_order() {
 #[test]
 fn thematic_breaks_are_not_frontmatter() {
     let book = parse(&format!(
-        "---\nroda: {{params: {{X: kept}}}}\n---\n# A\n{RUN}\n---\ntitle: z\n---\n\n---\n# B\n---\n{RUN}"
+        "---\nensaio: {{params: {{X: kept}}}}\n---\n# A\n{RUN}\n---\ntitle: z\n---\n\n---\n# B\n---\n{RUN}"
     ))
     .unwrap();
     let p = plan(&book, None, &Params::new()).unwrap();
@@ -116,7 +116,7 @@ fn opening_thematic_break_without_frontmatter() {
         let book = parse(&doc).unwrap();
         assert_eq!(book.sections()[0].id().as_str(), "a");
     }
-    let crlf = parse("---\r\nroda: {params: {X: a}}\r\n---\r\n# A\r\n").unwrap();
+    let crlf = parse("---\r\nensaio: {params: {X: a}}\r\n---\r\n# A\r\n").unwrap();
     assert_eq!(crlf.sections()[0].line().number(), 4);
 }
 
@@ -160,7 +160,7 @@ fn thematic_breaks_keep_every_section_and_fence() {
 
 #[test]
 fn yaml_scalars_and_keys() {
-    let book = parse("---\nroda: {params: {X: yes, Z: on}}\n---").unwrap();
+    let book = parse("---\nensaio: {params: {X: yes, Z: on}}\n---").unwrap();
     let p = plan(&book, None, &Params::new()).unwrap();
     assert_eq!((&*p.params()["X"], &*p.params()["Z"]), ("yes", "on"));
 
@@ -170,14 +170,14 @@ fn yaml_scalars_and_keys() {
         ("{1: x}", "invalid environment parameter \"1\""),
         ("{\"\": x}", "invalid environment"),
     ] {
-        let message = error(&format!("---\nroda: {{params: {yaml}}}\n---"));
+        let message = error(&format!("---\nensaio: {{params: {yaml}}}\n---"));
         assert!(message.contains(expected), "{message}");
     }
 }
 
 #[test]
 fn malformed_yaml_is_reported_on_one_line() {
-    let message = error("---\nroda: [\n---\n# A\n");
+    let message = error("---\nensaio: [\n---\n# A\n");
     assert!(
         message.starts_with("line 1: ") && message.contains("column"),
         "{message}"

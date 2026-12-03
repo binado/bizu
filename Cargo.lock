@@ -175,6 +175,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensaio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "ensaio-core",
+ "nix",
+ "signal-hook",
+ "tempfile",
+]
+
+[[package]]
+name = "ensaio-core"
+version = "0.1.0"
+dependencies = [
+ "pulldown-cmark",
+ "serde-saphyr",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "errno"
 version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -320,28 +342,6 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
-
-[[package]]
-name = "roda"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "nix",
- "roda-core",
- "signal-hook",
- "tempfile",
-]
-
-[[package]]
-name = "roda-core"
-version = "0.1.0"
-dependencies = [
- "pulldown-cmark",
- "serde-saphyr",
- "serde_json",
- "thiserror",
-]
 
 [[package]]
 name = "rustix"

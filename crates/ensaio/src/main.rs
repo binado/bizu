@@ -7,7 +7,7 @@ mod run;
 use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{Action, Cli};
-use roda_core::{Params, parse, plan};
+use ensaio_core::{Params, parse, plan};
 use run::RunOutcome;
 use std::{
     fs,

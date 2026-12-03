@@ -71,17 +71,17 @@ fn metadata(text: &str) -> Result<Params, Error> {
         .map_err(|e| line.error(ErrorKind::Yaml(e.without_snippet().to_string())))?;
     let mut params = Params::new();
     for key in ["matrix", "loop"] {
-        if doc.get(key).is_some() || doc.get("roda").and_then(|r| r.get(key)).is_some() {
+        if doc.get(key).is_some() || doc.get("ensaio").and_then(|r| r.get(key)).is_some() {
             return Err(line.error(ErrorKind::Reserved(key)));
         }
     }
-    let Some(roda) = doc.get("roda") else {
+    let Some(ensaio) = doc.get("ensaio") else {
         return Ok(params);
     };
-    let roda = roda
+    let ensaio = ensaio
         .as_object()
-        .ok_or_else(|| line.error(ErrorKind::ExpectedMapping("roda")))?;
-    if let Some(values) = roda.get("params") {
+        .ok_or_else(|| line.error(ErrorKind::ExpectedMapping("ensaio")))?;
+    if let Some(values) = ensaio.get("params") {
         for (key, val) in values
             .as_object()
             .ok_or_else(|| line.error(ErrorKind::ExpectedMapping("params")))?

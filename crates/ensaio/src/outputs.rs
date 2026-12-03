@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use roda_core::OutputPath;
+use ensaio_core::OutputPath;
 use std::{
     fs,
     io::ErrorKind,
@@ -9,7 +9,7 @@ use std::{
 use tempfile::TempDir;
 
 pub fn private_dir(dir: &Path) -> Result<PathBuf> {
-    let path = dir.join(".roda");
+    let path = dir.join(".ensaio");
     match fs::create_dir(&path) {
         Ok(()) => (),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),

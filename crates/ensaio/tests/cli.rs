@@ -14,7 +14,7 @@ fn fixture(doc: &str) -> TempDir {
 }
 
 fn command(dir: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_roda"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ens"));
     cmd.current_dir(dir).args(args);
     cmd
 }
@@ -79,7 +79,7 @@ fn execute_figure_then_whole_paper() {
 #[test]
 fn fences_run_in_order_in_fresh_shells() {
     let dir = fixture(
-        "# Script\n```sh\nexport RODA_TEST_PRIVATE=1\necho first > order\nfalse | true\n```\n\n```bash\ntest -z \"${RODA_TEST_PRIVATE:-}\"\ngrep first order\necho second >> order\nfalse | true\necho unreachable\n```",
+        "# Script\n```sh\nexport ENSAIO_TEST_PRIVATE=1\necho first > order\nfalse | true\n```\n\n```bash\ntest -z \"${ENSAIO_TEST_PRIVATE:-}\"\ngrep first order\necho second >> order\nfalse | true\necho unreachable\n```",
     );
     let out = run(&dir, &["methods.md"]);
     assert!(!out.status.success());
@@ -177,7 +177,7 @@ fn bounded_jobs_overlap_and_capture_both_streams() {
     fs::write(dir.path().join("release"), "").unwrap();
     let stdout = success(child.wait_with_output().unwrap());
     for id in ["one", "two", "three", "four"] {
-        let log = fs::read_to_string(dir.path().join(format!(".roda/{id}.log"))).unwrap();
+        let log = fs::read_to_string(dir.path().join(format!(".ensaio/{id}.log"))).unwrap();
         assert_eq!(log, format!("{id}-out\n{id}-err\n"));
         for line in log.lines() {
             assert!(stdout.lines().any(|s| s == format!("[{id}] {line}")));

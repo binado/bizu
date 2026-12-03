@@ -4,12 +4,12 @@ use crate::{
     outputs::{Outputs, private_dir},
 };
 use anyhow::{Context, Result, bail};
+use ensaio_core::{Job, Params, Plan, Shell};
 use nix::{
     errno::Errno,
     sys::signal::{Signal, killpg},
     unistd::Pid,
 };
-use roda_core::{Job, Params, Plan, Shell};
 use std::{
     collections::BTreeSet,
     fmt, fs,
@@ -138,7 +138,7 @@ fn execute(
     let mut cmd = Command::new("/bin/sh");
     cmd.arg("-c")
         .arg(driver)
-        .arg("roda")
+        .arg("ens")
         .args(files)
         .envs(params)
         .current_dir(dir);

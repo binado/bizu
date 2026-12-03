@@ -45,8 +45,8 @@ fn spawn(dir: &Path, mut cmd: Command, jobs: &str) -> Child {
         .unwrap()
 }
 
-fn roda() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_roda"))
+fn ens() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_ens"))
 }
 
 fn wait_until(mut condition: impl FnMut() -> bool) {
@@ -67,7 +67,7 @@ fn wait_within(mut child: Child, limit: Duration) -> Output {
     while child.try_wait().unwrap().is_none() {
         if start.elapsed() > limit {
             child.kill().unwrap();
-            panic!("roda did not exit within {limit:?}");
+            panic!("ens did not exit within {limit:?}");
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -79,7 +79,7 @@ fn termination_signals_stop_the_job_and_restore_outputs() {
     for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP] {
         for jobs in ["1", "2"] {
             let dir = fixture(JOB);
-            let child = spawn(dir.path(), roda(), jobs);
+            let child = spawn(dir.path(), ens(), jobs);
             wait_until(|| dir.path().join("ready").exists());
             send(&child, signal);
             // A repeated signal must not skip the restore.
@@ -103,7 +103,7 @@ fn nohup_keeps_hangups_ignored() {
     let dir = fixture(JOB);
     let mut cmd = Command::new("sh");
     cmd.args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
-        .arg(env!("CARGO_BIN_EXE_roda"));
+        .arg(env!("CARGO_BIN_EXE_ens"));
     let child = spawn(dir.path(), cmd, "1");
     wait_until(|| dir.path().join("ready").exists());
     send(&child, Signal::SIGHUP);
@@ -128,7 +128,7 @@ seq 1 100000
 fn detached_process_cannot_hold_a_parallel_run() {
     let dir = fixture(DETACHED);
     let start = Instant::now();
-    let status = roda()
+    let status = ens()
         .args(["run", "methods.md", "--jobs", "2"])
         .current_dir(dir.path())
         .stdout(fs::File::create(dir.path().join("stdout")).unwrap())
@@ -136,7 +136,7 @@ fn detached_process_cannot_hold_a_parallel_run() {
         .unwrap();
     assert!(status.success());
     assert!(start.elapsed() < Duration::from_secs(4));
-    let log = fs::read_to_string(dir.path().join(".roda/a.log")).unwrap();
+    let log = fs::read_to_string(dir.path().join(".ensaio/a.log")).unwrap();
     assert!(log.lines().eq((1..=100_000).map(|n| n.to_string())));
     let stdout = fs::read_to_string(dir.path().join("stdout")).unwrap();
     assert!(stdout.lines().eq((1..=100_000).map(|n| format!("[a] {n}"))));
@@ -148,7 +148,7 @@ fn interrupt_does_not_wait_for_blocked_stdout() {
         "# A\nProduces:\n\n- `result`\n\n```sh\ntouch ready\nseq 1 200000\necho new > result\n```\n",
     );
     // Nothing reads the piped stdout, so the copy blocks once the pipe fills.
-    let child = spawn(dir.path(), roda(), "2");
+    let child = spawn(dir.path(), ens(), "2");
     wait_until(|| dir.path().join("ready").exists());
     thread::sleep(Duration::from_millis(300));
     send(&child, Signal::SIGINT);

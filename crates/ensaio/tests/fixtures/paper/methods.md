@@ -1,5 +1,5 @@
 ---
-roda:
+ensaio:
   params:
     MIN_COVERAGE: "0.80"
 ---
