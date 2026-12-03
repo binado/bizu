@@ -134,13 +134,42 @@ pub enum Output { Inherit, Capture, Log(PathBuf) }
 - **On timeout or interrupt**, the runner sends SIGTERM to the whole group, waits a grace period, then sends SIGKILL. Timeouts and interrupts share this one code path.
 - Unix only.
 
+### Interpreters
+
+An interpreter is data, not code, as in `just`. Running a fence means writing its body to a file and running `<argv…> FILE`:
+
+```rust
+pub struct Interpreter { argv: Vec<OsString>, extension: Option<String> }
+// sh     → ["sh", "-eu"]
+// bash   → ["bash", "-euo", "pipefail"]
+// python → ["python3"]
+// uv     → ["uv", "run", "--script"], extension "py"
+```
+
+- The `extension` is for tools that only accept files with a particular extension (`deno run`, `go run`).
+- A body that starts with `#!` is made executable and run directly, so the shebang chooses the interpreter.
+- Compile-then-run languages need no new mechanism: they are two `Argv` commands in one step.
+- roda-exec does not map fence languages to interpreters. Each grammar owns that table.
+- There is no `Runner` trait. Persistent sessions that share state across fences, like a Jupyter kernel or a REPL, would be a separate execution mode added later and would not use `Step`.
+
 The signal and process-cleanup tests in `crates/roda/tests` move with this code and become roda-exec's own test suite.
 
 ## Consumers
 
 ### roda-dag
 
-roda-dag holds what `roda-core` contains today beyond parsing: the `Depends on:` and `Produces:` labels (with `For each:` reserved), `sh` and `bash` fences and `skip=true`, `roda.params` and `{PARAM}` substitution, `OutputPath`, `Runbook`, `Plan` and `Job`. Other fences are ignored as documentation. Each job becomes one `Step` with one `Script` per fence.
+roda-dag holds what `roda-core` contains today beyond parsing: the `Depends on:` and `Produces:` labels (with `For each:` reserved), `sh` and `bash` fences and `skip=true`, `roda.params` and `{PARAM}` substitution, `OutputPath`, `Runbook`, `Plan` and `Job`. Each job becomes one `Step` with one `Script` per fence.
+
+roda-dag owns the table that maps fence languages to interpreters. `sh` and `bash` are built in, and the frontmatter can extend the table:
+
+```yaml
+roda:
+  interpreters:
+    python: [uv, run, --script]
+    julia:  [julia, --project=.]
+```
+
+The frontmatter is therefore read before the grammar is built: `frontmatter → config → Grammar (one fence pattern per configured language) → walk`. Fences in languages that are not in the table stay ignored as documentation.
 
 ### mdtest
 
@@ -162,8 +191,18 @@ It runs strict with no ignores, so unlabelled fences are errors without any chec
 3. Port mdtest into this workspace. knf's existing fixtures must pass unchanged.
 4. Convert roda's CLI integration tests to mdtest fixtures.
 
+## Repository and publishing
+
+All five crates live in this repository, at least until roda-core's API is stable:
+
+- A breaking change to roda-core is caught by both consumers in the same `cargo test` and fixed in the same commit.
+- roda's own CLI tests use mdtest, so mdtest must build against the roda-core in this repository, not a published version.
+
+roda-dag stays a separate crate even though only the CLI uses it, because the crate boundary stops it from reaching into roda-core internals. `cargo publish` requires path dependencies to be published, so publishing the CLI means publishing roda-dag, roda-core and roda-exec as well. mdtest is published for other projects such as knf. It moves to its own repository only if it gains users and a release cadence of its own.
+
 ## Open questions
 
-- Crate names, in particular `roda-dag` or `roda-methods`, and whether mdtest is published as `roda-mdtest`.
-- Publishing: if knf depends on mdtest from crates.io, roda-core and roda-exec need semver discipline before the CLI does.
+- Crate names, in particular `roda-dag` or `roda-methods`, and the name mdtest is published under.
+- Renaming the project to `bora`. On crates.io, `bora` is taken (an unrelated 0.0.1 crate from 2022), while `bora-core`, `bora-exec`, `bora-dag`, `bora-mdtest` and `bora-cli` are free. The CLI could be published as `bora-cli` with a `bora` binary.
+- Once knf depends on the published mdtest, roda-core and roda-exec need semver discipline before the CLI does.
 - Whether to give `{…}` info strings a meaning, and TOML frontmatter.
