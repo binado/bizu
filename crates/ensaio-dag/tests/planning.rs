@@ -1,4 +1,4 @@
-use ensaio_core::{Params, parse, plan};
+use ensaio_dag::{Params, parse, plan};
 const RUN: &str = "```sh\ntrue\n```\n";
 
 fn error(doc: &str) -> String {

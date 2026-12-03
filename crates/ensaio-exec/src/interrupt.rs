@@ -1,13 +1,15 @@
-use anyhow::Result;
 use nix::sys::signal::{SigHandler, Signal, signal};
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
-/// Records the last termination signal so that jobs can stop and restore their outputs.
-#[derive(Clone)]
-pub struct Interrupt {
+/// Records the last termination signal so that steps can stop.
+#[derive(Clone, Default)]
+pub(crate) struct Interrupt {
     // Zero until a signal arrives.
     signal: Arc<AtomicUsize>,
 }
@@ -15,10 +17,8 @@ pub struct Interrupt {
 impl Interrupt {
     /// Handle termination signals. Repeats change nothing because cleanup time is bounded, and
     /// closing a terminal or running under `timeout` can deliver the same signal twice.
-    pub fn register() -> Result<Self> {
-        let interrupt = Self {
-            signal: Arc::default(),
-        };
+    pub(crate) fn register() -> io::Result<Self> {
+        let interrupt = Self::default();
         interrupt.watch(Signal::SIGINT)?;
         interrupt.watch(Signal::SIGTERM)?;
         // SAFETY: SIG_IGN runs no code in signal context.
@@ -30,20 +30,20 @@ impl Interrupt {
         Ok(interrupt)
     }
 
-    fn watch(&self, signal: Signal) -> Result<()> {
+    fn watch(&self, signal: Signal) -> io::Result<()> {
         let number = signal as i32;
         signal_hook::flag::register_usize(number, self.signal.clone(), number as usize)?;
         Ok(())
     }
 
-    pub fn received(&self) -> Option<Signal> {
+    pub(crate) fn received(&self) -> Option<Signal> {
         match self.signal.load(Ordering::SeqCst) {
             0 => None,
             number => Signal::try_from(number as i32).ok(),
         }
     }
 
-    pub fn is_set(&self) -> bool {
+    pub(crate) fn is_set(&self) -> bool {
         self.received().is_some()
     }
 }

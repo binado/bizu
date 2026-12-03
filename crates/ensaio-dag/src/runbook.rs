@@ -1,5 +1,6 @@
-use super::error::{Error, ErrorKind};
-pub use crate::HeadingId;
+use crate::HeadingId;
+use crate::error::{Error, ErrorKind};
+use ensaio_exec::Interpreter;
 use std::{collections::BTreeMap, fmt};
 
 pub type Params = BTreeMap<String, String>;
@@ -28,6 +29,17 @@ impl fmt::Display for Line {
 pub enum Shell {
     Sh,
     Bash,
+}
+
+impl Shell {
+    /// Both shells stop at the first failing command or unset variable. Bash also fails a
+    /// pipeline when any command in it fails.
+    pub fn interpreter(self) -> Interpreter {
+        match self {
+            Self::Sh => Interpreter::new(["sh", "-eu"]),
+            Self::Bash => Interpreter::new(["bash", "-euo", "pipefail"]),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -1,7 +1,9 @@
-use super::{
+use crate::{
+    HeadingId,
     error::{Error, ErrorKind},
-    runbook::{Block, HeadingId, Line, OutputDecl, OutputTemplate, Params, Runbook, Section},
+    runbook::{Block, Line, OutputDecl, OutputTemplate, Params, Runbook, Section},
 };
+use ensaio_exec::{Cmd, Env, Step};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -142,6 +144,40 @@ impl Plan {
             .collect();
         edges.sort();
         edges
+    }
+
+    /// One step per job, in the order of [`jobs`](Self::jobs), and the `(prerequisite,
+    /// consumer)` pairs between them. Each fence runs in `dir` with the parameters set over the
+    /// inherited environment.
+    pub fn steps(&self, dir: &Path) -> (Vec<Step>, Vec<(usize, usize)>) {
+        let env: Vec<_> = self
+            .params
+            .iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let steps = self
+            .jobs
+            .iter()
+            .map(|job| {
+                job.blocks.iter().fold(
+                    Step::new(dir).env(Env::Inherit(env.clone())),
+                    |step, block| {
+                        step.command(Cmd::Script {
+                            interpreter: block.shell.interpreter(),
+                            body: block.script.clone(),
+                            name: format!("fence at {}", block.line),
+                        })
+                    },
+                )
+            })
+            .collect();
+        let edges = self
+            .jobs
+            .iter()
+            .enumerate()
+            .flat_map(|(i, job)| job.dependencies.iter().map(move |dep| (dep.0, i)))
+            .collect();
+        (steps, edges)
     }
 
     /// Every heading in the document that can be a target.

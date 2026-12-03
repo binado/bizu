@@ -180,9 +180,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "ensaio-core",
+ "ensaio-dag",
+ "ensaio-exec",
  "nix",
- "signal-hook",
  "tempfile",
 ]
 
@@ -195,6 +195,25 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "ensaio-dag"
+version = "0.1.0"
+dependencies = [
+ "ensaio-core",
+ "ensaio-exec",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "ensaio-exec"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "signal-hook",
+ "tempfile",
 ]
 
 [[package]]

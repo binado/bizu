@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use ensaio_core::OutputPath;
+use ensaio_dag::OutputPath;
 use std::{
     fs,
     io::ErrorKind,
@@ -41,7 +41,7 @@ fn check_parents(dir: &Path, path: &OutputPath) -> Result<()> {
 
 pub struct Outputs<'a> {
     dir: &'a Path,
-    pub work: TempDir,
+    work: TempDir,
     // A registered entry has either been moved successfully or was absent.
     entries: Vec<(OutputPath, Option<PathBuf>)>,
 }

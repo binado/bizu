@@ -15,7 +15,7 @@ mise run clippy
 mise run test
 
 cargo test --locked -p ensaio --test cli figure_plan_launches_no_shell   # one integration test
-cargo test --locked -p ensaio-core --test planning                       # one test file
+cargo test --locked -p ensaio-dag --test planning                        # one test file
 cargo run -p ensaio --bin ens -- plan 'crates/ensaio/tests/fixtures/paper/methods.md#figure-2'
 ```
 

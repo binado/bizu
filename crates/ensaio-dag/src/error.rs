@@ -1,4 +1,4 @@
-use super::runbook::{HeadingId, Line};
+use crate::{HeadingId, runbook::Line};
 use std::fmt;
 
 #[derive(Debug, thiserror::Error)]

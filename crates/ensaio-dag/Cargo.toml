@@ -1,0 +1,11 @@
+[package]
+name = "ensaio-dag"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ensaio-core.workspace = true
+ensaio-exec.workspace = true
+serde.workspace = true
+thiserror.workspace = true

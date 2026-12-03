@@ -1,15 +1,13 @@
-use crate::{interrupt::Interrupt, run::POLL};
-use anyhow::Result;
+use crate::{POLL, interrupt::Interrupt};
 use nix::{
     errno::Errno,
     poll::{PollFd, PollFlags, PollTimeout, poll},
 };
 use std::{
     fs::File,
-    io::{self, PipeReader, Read, Write},
+    io::{self, PipeReader, PipeWriter, Read, Write},
     os::fd::AsFd,
     path::Path,
-    process::Command,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -22,32 +20,55 @@ use std::{
 const PIPE_CAPACITY: usize = 1 << 20;
 const INTERRUPT_GRACE: Duration = Duration::from_secs(1);
 
-/// Copies a job's output to a log and to labelled lines on stdout.
-pub struct Capture {
-    closing: Arc<AtomicBool>,
-    reader: JoinHandle<io::Result<()>>,
+/// Where a reader puts what it receives.
+enum Sink {
+    /// A log file, and labelled lines on stdout.
+    Log {
+        file: File,
+        label: String,
+    },
+    Buffer(Vec<u8>),
 }
 
-impl Capture {
-    pub fn start(cmd: &mut Command, id: &str, state: &Path) -> Result<Self> {
-        let log = tempfile::NamedTempFile::new_in(state)?;
-        let log = log.persist(state.join(format!("{id}.log")))?;
-        let (read, write) = io::pipe()?;
-        cmd.stdout(write.try_clone()?).stderr(write);
-        let closing = Arc::new(AtomicBool::new(false));
-        let reader = thread::spawn({
-            let (label, closing) = (format!("[{id}] "), closing.clone());
-            move || copy(read, log, &label, &closing)
-        });
-        Ok(Self { closing, reader })
+/// Drains one pipe of a step's output on its own thread.
+pub(crate) struct Reader {
+    closing: Arc<AtomicBool>,
+    thread: JoinHandle<io::Result<Vec<u8>>>,
+}
+
+impl Reader {
+    /// Copy to a log at `path` and to stdout lines that start with `label`.
+    pub(crate) fn log(path: &Path, label: &str) -> io::Result<(Self, PipeWriter)> {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let file = tempfile::NamedTempFile::new_in(dir)?
+            .persist(path)
+            .map_err(|e| e.error)?;
+        Self::start(Sink::Log {
+            file,
+            label: label.to_owned(),
+        })
     }
 
-    /// Collect the remaining output of a job whose process group has ended. A process that left
+    pub(crate) fn buffer() -> io::Result<(Self, PipeWriter)> {
+        Self::start(Sink::Buffer(vec![]))
+    }
+
+    fn start(sink: Sink) -> io::Result<(Self, PipeWriter)> {
+        let (read, write) = io::pipe()?;
+        let closing = Arc::new(AtomicBool::new(false));
+        let thread = thread::spawn({
+            let closing = closing.clone();
+            move || copy(read, sink, &closing)
+        });
+        Ok((Self { closing, thread }, write))
+    }
+
+    /// Collect the remaining output of a step whose process group has ended. A process that left
     /// the group can hold the pipe open, so end of file may never arrive.
-    pub fn finish(self, interrupt: &Interrupt) -> io::Result<()> {
+    pub(crate) fn finish(self, interrupt: &Interrupt) -> io::Result<Vec<u8>> {
         self.closing.store(true, Ordering::SeqCst);
         let mut deadline = None;
-        while !self.reader.is_finished() {
+        while !self.thread.is_finished() {
             // Wait for a slow stdout consumer unless the user wants to stop.
             if interrupt.is_set()
                 && Instant::now()
@@ -57,11 +78,11 @@ impl Capture {
             }
             thread::sleep(POLL);
         }
-        self.reader.join().expect("log reader panicked")
+        self.thread.join().expect("output reader panicked")
     }
 }
 
-fn copy(mut read: PipeReader, mut log: File, label: &str, closing: &AtomicBool) -> io::Result<()> {
+fn copy(mut read: PipeReader, mut sink: Sink, closing: &AtomicBool) -> io::Result<Vec<u8>> {
     let mut chunk = [0; 8192];
     let mut pending = Vec::new();
     // After the group ends, its unread output is already in the pipe and fits its capacity.
@@ -85,17 +106,28 @@ fn copy(mut read: PipeReader, mut log: File, label: &str, closing: &AtomicBool) 
             remaining = remaining.saturating_sub(count);
         }
         let received = &chunk[..count];
-        log.write_all(received)?;
-        let held = pending.len();
-        pending.extend_from_slice(received);
-        // The held bytes are an unfinished line, so only the new bytes can end one.
-        if let Some(newline) = received.iter().rposition(|&b| b == b'\n') {
-            let end = held + newline;
-            print_lines(label, &pending[..=end])?;
-            pending.drain(..=end);
+        match &mut sink {
+            Sink::Buffer(buffer) => buffer.extend_from_slice(received),
+            Sink::Log { file, label } => {
+                file.write_all(received)?;
+                let held = pending.len();
+                pending.extend_from_slice(received);
+                // The held bytes are an unfinished line, so only the new bytes can end one.
+                if let Some(newline) = received.iter().rposition(|&b| b == b'\n') {
+                    let end = held + newline;
+                    print_lines(label, &pending[..=end])?;
+                    pending.drain(..=end);
+                }
+            }
         }
     }
-    print_lines(label, &pending)
+    match sink {
+        Sink::Buffer(buffer) => Ok(buffer),
+        Sink::Log { label, .. } => {
+            print_lines(&label, &pending)?;
+            Ok(vec![])
+        }
+    }
 }
 
 fn readable(read: &PipeReader, timeout: Duration) -> io::Result<bool> {

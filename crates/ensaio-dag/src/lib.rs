@@ -3,13 +3,13 @@ mod error;
 mod plan;
 mod runbook;
 
+pub use ensaio_core::HeadingId;
 pub use error::{Declaration, Error, ErrorKind};
 pub use plan::{Job, JobIndex, OutputPath, Plan, plan};
 pub use runbook::{Block, Line, Params, Runbook, Section, Shell};
 
-use crate::{
-    Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, HeadingId, Inline, Node,
-    Pattern, Span,
+use ensaio_core::{
+    Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern, Span,
 };
 use runbook::{Dependency, OutputDecl, OutputTemplate};
 use serde::Deserialize;

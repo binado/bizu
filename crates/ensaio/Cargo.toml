@@ -11,9 +11,8 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-ensaio-core.workspace = true
-nix.workspace = true
-signal-hook.workspace = true
+ensaio-dag.workspace = true
+ensaio-exec.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]

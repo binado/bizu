@@ -10,7 +10,6 @@ pub struct Attrs {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum AttrError {
     /// A word that is not `key=value`, such as a bare flag or an unterminated quote.
     #[error("invalid attribute {0}")]

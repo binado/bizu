@@ -191,6 +191,16 @@ It runs strict with no ignores, so unlabelled fences are errors without any chec
 3. Port knf's mdtest into this workspace as prova. knf's existing fixtures must pass unchanged.
 4. Convert the CLI integration tests to prova fixtures.
 
+### Implementation notes
+
+Where the code departs from the sketches above:
+
+- `Cmd::Script` also carries a `name`, such as `fence at line 12`, which the driver prints when the script fails.
+- `Runner::run(steps, edges, around, finished)` takes two callbacks. `around` runs on the step's thread and wraps the launch it is handed, so the CLI stages, verifies and restores declared outputs around each job. `finished` runs on the calling thread as each step ends, for live reporting. `Runner::execute(step)` runs a single step.
+- `Env` is either `Inherit` (variables set over the runner's environment) or `Clear` (only the given variables).
+- Not yet implemented: `Stdin::Bytes`, running a script that starts with `#!` directly, and `Grammar::within`. No consumer needs them yet, and running shebang scripts directly would change how existing `sh` fences behave.
+- The signal, stdin and process-cleanup tests stay in `crates/ensaio/tests`, because they drive the `ens` binary and check its exit codes and messages.
+
 ## Repository and publishing
 
 All five crates live in this repository, at least until ensaio-core's API is stable:

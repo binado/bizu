@@ -1,13 +1,11 @@
-mod capture;
 mod cli;
-mod interrupt;
 mod outputs;
 mod run;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{Action, Cli};
-use ensaio_core::{Params, parse, plan};
+use ensaio_dag::{Params, parse, plan};
 use run::RunOutcome;
 use std::{
     fs,
@@ -58,7 +56,7 @@ fn main() -> Result<ExitCode> {
                 .parent()
                 .unwrap()
                 .to_owned();
-            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir, jobs.get())? {
+            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir, jobs)? {
                 // The terminal can be gone after a hangup, so a failed write must not panic.
                 let _ = writeln!(io::stderr(), "interrupted by {signal}");
                 return Ok(ExitCode::from(128 + signal as u8));

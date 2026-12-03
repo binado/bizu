@@ -1,11 +1,10 @@
 //! Read Markdown into sections of fences, labels and lists, match them against a grammar, and
-//! rewrite spans of the source. The [`methods`] grammar resolves the dependency graph of a
-//! methods document.
+//! rewrite spans of the source. The core has no notion of dependencies, shells or tests: each
+//! grammar decides what nodes mean.
 mod attrs;
 mod diagnostic;
 mod document;
 mod frontmatter;
-pub mod methods;
 mod rewrite;
 mod slugger;
 mod walk;
@@ -19,8 +18,3 @@ pub use document::{
 pub use frontmatter::{Frontmatter, FrontmatterError};
 pub use rewrite::{Overlap, Rewriter, fence};
 pub use walk::{Event, Grammar, Pattern, Unclaimed, UnclaimedNode};
-
-pub use methods::{
-    Block, Declaration, Error, ErrorKind, Job, JobIndex, Line, OutputPath, Params, Plan, Runbook,
-    Shell, parse, plan,
-};
