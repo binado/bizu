@@ -14,7 +14,7 @@ pub struct Span {
 }
 
 impl Span {
-    pub(crate) fn new(range: Range<usize>) -> Self {
+    pub fn new(range: Range<usize>) -> Self {
         Self {
             start: range.start,
             end: range.end,
@@ -212,21 +212,29 @@ impl Annotated {
 /// A fenced code block. Indented code blocks are prose.
 #[derive(Debug)]
 pub struct Fence {
-    lang: Option<String>,
-    attrs: String,
+    info: String,
     body: String,
     span: Span,
 }
 
 impl Fence {
+    /// The info string after the opening backticks, trimmed.
+    pub fn info(&self) -> &str {
+        &self.info
+    }
+
     /// The first word of the info string.
     pub fn lang(&self) -> Option<&str> {
-        self.lang.as_deref()
+        self.info.split_whitespace().next()
     }
 
     /// The `key=value` attributes after the language.
     pub fn attrs(&self) -> Result<Attrs, AttrError> {
-        Attrs::parse(&self.attrs)
+        let rest = self
+            .info
+            .split_once(char::is_whitespace)
+            .map_or("", |(_, rest)| rest);
+        Attrs::parse(rest)
     }
 
     pub fn body(&self) -> &str {
@@ -406,11 +414,8 @@ fn list(element: &[Token], ordered: bool) -> List {
 }
 
 fn fence(element: &[Token], info: &str) -> Fence {
-    let info = info.trim();
-    let (lang, attrs) = info.split_once(char::is_whitespace).unwrap_or((info, ""));
     Fence {
-        lang: (!lang.is_empty()).then(|| lang.to_owned()),
-        attrs: attrs.trim_start().to_owned(),
+        info: info.trim().to_owned(),
         body: plain(element),
         span: Span::new(element[0].1.clone()),
     }

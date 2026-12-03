@@ -199,6 +199,7 @@ Where the code departs from the sketches above:
 - `Runner::run(steps, edges, around, finished)` takes two callbacks. `around` runs on the step's thread and wraps the launch it is handed, so the CLI stages, verifies and restores declared outputs around each job. `finished` runs on the calling thread as each step ends, for live reporting. `Runner::execute(step)` runs a single step.
 - `Env` is either `Inherit` (variables set over the runner's environment) or `Clear` (only the given variables).
 - Not yet implemented: `Stdin::Bytes`, running a script that starts with `#!` directly, and `Grammar::within`. No consumer needs them yet, and running shebang scripts directly would change how existing `sh` fences behave.
+- prova ignores plain-text labels, so `Note:` before a fence stays prose and the fence is still checked. An indented code block (four spaces) is prose, so prova cannot report it as an indented fence.
 - The signal, stdin and process-cleanup tests stay in `crates/ensaio/tests`, because they drive the `ens` binary and check its exit codes and messages.
 
 ## Repository and publishing

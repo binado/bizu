@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, fmt};
 
 type Handler<'g, N, T, E> = Box<dyn Fn(&N) -> Result<T, E> + 'g>;
 type Predicate<'g> = Box<dyn Fn(&str) -> bool + 'g>;
+type CodeHandler<'g, T, E> = Box<dyn Fn(&str, &Annotated) -> Result<T, E> + 'g>;
 
 /// Nodes that a grammar claims without giving them a meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +62,7 @@ impl fmt::Display for Unclaimed {
 pub struct Grammar<'g, T, E = Diagnostic> {
     fences: BTreeMap<String, Handler<'g, Fence, T, E>>,
     labels: BTreeMap<Label, Handler<'g, Annotated, T, E>>,
-    code_labels: Option<(Predicate<'g>, Handler<'g, Annotated, T, E>)>,
+    code_labels: Option<(Predicate<'g>, CodeHandler<'g, T, E>)>,
     ignored: Vec<Pattern>,
     strict: Option<fn(Unclaimed) -> E>,
 }
@@ -106,6 +107,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
     }
 
     /// Claim the code-span labels whose code satisfies `predicate` and no exact label claims.
+    /// The handler receives the code with the label.
     ///
     /// # Panics
     ///
@@ -113,7 +115,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
     pub fn code_labels(
         mut self,
         predicate: impl Fn(&str) -> bool + 'g,
-        handler: impl Fn(&Annotated) -> Result<T, E> + 'g,
+        handler: impl Fn(&str, &Annotated) -> Result<T, E> + 'g,
     ) -> Self {
         assert!(
             self.code_labels.is_none(),
@@ -130,13 +132,17 @@ impl<'g, T, E> Grammar<'g, T, E> {
         self
     }
 
-    fn label_handler(&self, label: &Label) -> Option<&Handler<'g, Annotated, T, E>> {
-        self.labels
-            .get(label)
-            .or_else(|| match (label, &self.code_labels) {
-                (Label::Code(code), Some((predicate, handler))) if predicate(code) => Some(handler),
-                _ => None,
-            })
+    fn claim_label(&self, annotated: &Annotated) -> Option<Result<T, E>> {
+        let label = annotated.label();
+        if let Some(handler) = self.labels.get(label) {
+            return Some(handler(annotated));
+        }
+        match (label, &self.code_labels) {
+            (Label::Code(code), Some((predicate, handler))) if predicate(code) => {
+                Some(handler(code, annotated))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -213,8 +219,8 @@ fn dispatch<T, E>(
             }
         }
         Node::Annotated(annotated) => {
-            if let Some(handler) = grammar.label_handler(annotated.label()) {
-                out.push(matched(handler(annotated), annotated.span()));
+            if let Some(result) = grammar.claim_label(annotated) {
+                out.push(matched(result, annotated.span()));
                 return;
             }
             if let Some(strict) = grammar.strict
@@ -267,7 +273,7 @@ mod tests {
             .label("`stdout`:", |a| Ok(Seen::Label(a.label().to_string())))
             .code_labels(
                 |code| code.contains('.'),
-                |a| match a.target() {
+                |_, a| match a.target() {
                     Some(Node::Fence(f)) => Ok(Seen::File(f.body().trim().to_owned())),
                     _ => Err(Diagnostic::new(a.label_span(), "expected a fence")),
                 },
