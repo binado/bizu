@@ -48,6 +48,12 @@ fn syntax_is_rendered_as_plain_text() {
 }
 
 #[test]
+fn reference_links_use_definitions_from_anywhere_in_the_document() {
+    let doc = "# A\n\nUses [cleaned data][data].\n\n# B\n\n[data]: https://example.org/x\n";
+    assert_eq!(descriptions(doc)[0].as_deref(), Some("Uses cleaned data."));
+}
+
+#[test]
 fn text_before_the_first_heading_describes_nothing() {
     assert_eq!(descriptions("Intro.\n\n# A\n"), [None]);
 }

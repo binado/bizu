@@ -126,7 +126,7 @@ pub enum Node {
     Annotated(Annotated),
     List(List),
     /// A paragraph that is not a label.
-    Paragraph(Span),
+    Paragraph(Paragraph),
     /// Any other block, including indented code, block quotes and HTML.
     Prose(Span),
 }
@@ -137,7 +137,8 @@ impl Node {
             Self::Fence(fence) => fence.span,
             Self::Annotated(annotated) => annotated.span(),
             Self::List(list) => list.span,
-            Self::Paragraph(span) | Self::Prose(span) => *span,
+            Self::Paragraph(paragraph) => paragraph.span,
+            Self::Prose(span) => *span,
         }
     }
 }
@@ -206,6 +207,25 @@ impl Annotated {
             Some(target) => self.label_span.to(target.span()),
             None => self.label_span,
         }
+    }
+}
+
+/// A paragraph that is not a label.
+#[derive(Debug)]
+pub struct Paragraph {
+    text: String,
+    span: Span,
+}
+
+impl Paragraph {
+    /// The text without Markdown syntax. Code and link text stay, link destinations and
+    /// emphasis markers go, and every run of whitespace becomes one space.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn span(&self) -> Span {
+        self.span
     }
 }
 
@@ -519,7 +539,13 @@ impl<'src> Document<'src> {
                             target: target.map(Box::new),
                         })
                     }
-                    None => Node::Paragraph(span),
+                    None => Node::Paragraph(Paragraph {
+                        text: plain(inner(element))
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                        span,
+                    }),
                 },
                 _ => Node::Prose(span),
             };
@@ -568,19 +594,6 @@ impl<'src> Document<'src> {
     pub fn source(&self, span: Span) -> &'src str {
         &self.text[span.range()]
     }
-
-    /// The text of a paragraph without Markdown syntax. Code and link text stay, link
-    /// destinations and emphasis markers go, and every run of whitespace becomes one space.
-    pub fn paragraph_text(&self, span: Span) -> String {
-        let words = Parser::new_ext(self.source(span), OPTIONS)
-            .filter_map(|event| match event {
-                Event::Text(t) | Event::Code(t) => Some(t.into_string()),
-                Event::SoftBreak | Event::HardBreak => Some(" ".to_owned()),
-                _ => None,
-            })
-            .collect::<String>();
-        words.split_whitespace().collect::<Vec<_>>().join(" ")
-    }
 }
 
 #[cfg(test)]
@@ -608,17 +621,32 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn paragraph_text_drops_syntax_and_collapses_whitespace() {
-        let doc = Document::parse(
-            "A *bold*  `code` and [a link](https://x.org),\nwrapped\\\nhard ~~gone~~.\n",
-        );
-        let Some(Node::Paragraph(span)) = doc.sections().flat_map(|(_, s)| s.nodes()).next() else {
+    fn first_paragraph_text(text: &str) -> String {
+        let doc = Document::parse(text);
+        let Some(Node::Paragraph(paragraph)) = doc.sections().flat_map(|(_, s)| s.nodes()).next()
+        else {
             panic!("expected a paragraph");
         };
+        paragraph.text().to_owned()
+    }
+
+    #[test]
+    fn paragraph_text_drops_syntax_and_collapses_whitespace() {
         assert_eq!(
-            doc.paragraph_text(*span),
+            first_paragraph_text(
+                "A *bold*  `code` and [a link](https://x.org),\nwrapped\\\nhard ~~gone~~.\n"
+            ),
             "A bold code and a link, wrapped hard gone."
+        );
+    }
+
+    #[test]
+    fn paragraph_text_resolves_reference_links_defined_elsewhere() {
+        assert_eq!(
+            first_paragraph_text(
+                "Uses [cleaned data][data] and [raw].\n\n[data]: https://x.org\n[raw]: https://y.org\n"
+            ),
+            "Uses cleaned data and raw."
         );
     }
 
