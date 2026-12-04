@@ -166,7 +166,14 @@ const GATE: &str = "i=0; while test ! -f release; do i=$((i+1)); test $i -lt 500
 
 #[test]
 fn bounded_jobs_overlap_and_capture_both_streams() {
-    let jobs = ["one","two","three","four"].map(|id| format!("# {id}\n```sh\nif mkdir slot1 2>/dev/null; then slot=slot1; else mkdir slot2; slot=slot2; fi\ntouch {id}\n{GATE}\necho {id}-out\necho {id}-err >&2\nrmdir \"$slot\"\n```\n"));
+    // Each job registers itself, then records how many jobs are registered,
+    // itself included. Registering before counting means a bound violation
+    // is always seen by at least one job.
+    let jobs = ["one", "two", "three", "four"].map(|id| {
+        format!(
+            "# {id}\n```sh\ntouch running-{id}\nset -- running-*\necho $# > seen-{id}\ntouch {id}\n{GATE}\necho {id}-out\necho {id}-err >&2\nrm running-{id}\n```\n"
+        )
+    });
     let dir = fixture(&jobs.join("\n"));
     let child = parallel(&dir, "methods.md");
     for id in ["one", "two"] {
@@ -178,6 +185,11 @@ fn bounded_jobs_overlap_and_capture_both_streams() {
     fs::write(dir.path().join("release"), "").unwrap();
     let stdout = success(child.wait_with_output().unwrap());
     for id in ["one", "two", "three", "four"] {
+        let seen = fs::read_to_string(dir.path().join(format!("seen-{id}"))).unwrap();
+        assert!(
+            seen.trim().parse::<usize>().unwrap() <= 2,
+            "{id} saw {seen}"
+        );
         let log = fs::read_to_string(dir.path().join(format!(".ensaio/{id}.log"))).unwrap();
         assert_eq!(log, format!("{id}-out\n{id}-err\n"));
         for line in log.lines() {
