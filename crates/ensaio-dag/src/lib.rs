@@ -5,17 +5,18 @@ mod runbook;
 
 pub use ensaio_core::HeadingId;
 pub use error::{Declaration, Error, ErrorKind};
-pub use plan::{Job, JobIndex, OutputPath, Plan, plan};
+pub use plan::{Job, JobIndex, Plan, plan};
 pub use runbook::{Block, Line, Params, Runbook, Section, Shell};
 
 use ensaio_core::{
     Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern, Span,
 };
-use runbook::{Dependency, OutputDecl, OutputTemplate};
+use runbook::Dependency;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-const FOR_EACH: &str = "For each:";
+/// Labels kept for later versions of the grammar.
+const RESERVED: [&str; 2] = ["For each:", "Produces:"];
 
 /// A fault in the document body, located by span until the whole walk is done.
 struct Fault {
@@ -33,7 +34,6 @@ enum Decl {
     /// A shell fence, or `None` for one marked `skip=true`.
     Shell(Option<Block>),
     DependsOn(Vec<Dependency>),
-    Produces(Vec<OutputDecl>),
 }
 
 #[derive(Deserialize)]
@@ -112,14 +112,6 @@ fn dependency(inlines: &[Inline], line: Line) -> Result<Dependency, ErrorKind> {
     })
 }
 
-fn output(inlines: &[Inline], line: Line) -> Result<OutputDecl, ErrorKind> {
-    let path = match inlines {
-        [Inline::Code(path)] => OutputTemplate::Template(path.clone()),
-        _ => OutputTemplate::Literal(sole_link(inlines, Declaration::Produces)?.to_owned()),
-    };
-    Ok(OutputDecl { path, line })
-}
-
 /// Build one declaration from the inline content of each item of the list after a label.
 fn items<T>(
     annotated: &Annotated,
@@ -169,13 +161,12 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         .label("Depends on:", |a| {
             items(a, Declaration::DependsOn, &line, dependency).map(Decl::DependsOn)
         })
-        .label("Produces:", |a| {
-            items(a, Declaration::Produces, &line, output).map(Decl::Produces)
-        })
-        .label(FOR_EACH, |a| {
-            Err(ErrorKind::Reserved(FOR_EACH).at(a.label_span()))
-        })
         .ignore(Pattern::any_fence());
+    let grammar = RESERVED.into_iter().fold(grammar, |grammar, label| {
+        grammar.label(label, move |a| {
+            Err(ErrorKind::Reserved(label).at(a.label_span()))
+        })
+    });
 
     // A label line inside a longer paragraph is a mistake, not prose.
     let mut faults: Vec<Fault> = vec![];
@@ -187,20 +178,17 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
             .source(paragraph.span())
             .lines()
             .map(str::trim)
-            .find_map(|l| match l {
-                FOR_EACH => Some(None),
-                l => [Declaration::DependsOn, Declaration::Produces]
-                    .into_iter()
-                    .find(|label| label.as_str() == l)
-                    .map(Some),
+            .find_map(|l| {
+                if l == Declaration::DependsOn.as_str() {
+                    Some(ErrorKind::LabelNotStandalone(Declaration::DependsOn))
+                } else {
+                    RESERVED
+                        .into_iter()
+                        .find(|&r| r == l)
+                        .map(ErrorKind::Reserved)
+                }
             });
-        match found {
-            None => {}
-            Some(None) => faults.push(ErrorKind::Reserved(FOR_EACH).at(paragraph.span())),
-            Some(Some(label)) => {
-                faults.push(ErrorKind::LabelNotStandalone(label).at(paragraph.span()))
-            }
-        }
+        faults.extend(found.map(|kind| kind.at(paragraph.span())));
     }
 
     let mut book = Runbook {
@@ -229,7 +217,6 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                         line: line(heading.span()),
                         blocks: vec![],
                         dependencies: vec![],
-                        outputs: vec![],
                     });
                 }
                 continue;
@@ -249,23 +236,13 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                 section.blocks.push(block);
                 None
             }
-            (Decl::DependsOn(_) | Decl::Produces(_), None) => {
-                Some(ErrorKind::DeclarationWithoutHeading)
-            }
+            (Decl::DependsOn(_), None) => Some(ErrorKind::DeclarationWithoutHeading),
             (Decl::DependsOn(deps), Some(section)) => {
                 if section.dependencies.is_empty() {
                     section.dependencies = deps;
                     None
                 } else {
                     Some(ErrorKind::RepeatedLabel(Declaration::DependsOn))
-                }
-            }
-            (Decl::Produces(outputs), Some(section)) => {
-                if section.outputs.is_empty() {
-                    section.outputs = outputs;
-                    None
-                } else {
-                    Some(ErrorKind::RepeatedLabel(Declaration::Produces))
                 }
             }
         };

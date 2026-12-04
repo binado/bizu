@@ -12,10 +12,6 @@ Prepares the observations that every later step uses.
 
 ### Clean observations
 
-Produces:
-
-- [Clean data](data/clean.csv)
-
 ```sh
 mkdir -p data
 printf '%s\n' "$MIN_COVERAGE" > data/clean.csv
@@ -29,12 +25,6 @@ Depends on:
 
 - [Clean observations](#clean-observations)
 
-Produces:
-
-- `results/north/fit.csv`
-- `results/central/fit.csv`
-- `results/south/fit.csv`
-
 ```bash
 for site in north central south; do
   mkdir -p "results/$site"
@@ -43,10 +33,6 @@ done
 ```
 
 ## Diagnostics
-
-Produces:
-
-- `diagnostics.txt`
 
 ```sh
 echo ok > diagnostics.txt
@@ -60,10 +46,6 @@ Depends on:
 
 - [Fit the model](#fit-the-model)
 
-Produces:
-
-- `figure-2.csv`
-
 ```sh
 cat results/*/fit.csv > figure-2.csv
 ```
@@ -73,10 +55,6 @@ cat results/*/fit.csv > figure-2.csv
 Depends on:
 
 - [Fit the model](#fit-the-model)
-
-Produces:
-
-- `table-1.csv`
 
 ```sh
 wc -l results/*/fit.csv > table-1.csv

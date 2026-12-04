@@ -1,94 +1,13 @@
 use crate::{
     HeadingId,
     error::{Error, ErrorKind},
-    runbook::{Block, Line, OutputDecl, OutputTemplate, Params, Runbook, Section},
+    runbook::{Block, Line, Params, Runbook, Section},
 };
 use ensaio_exec::{Cmd, Env, Step};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt,
-    path::{Component, Path, PathBuf},
+    path::Path,
 };
-
-/// A normalized path below the document directory and outside `.ensaio`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct OutputPath(PathBuf);
-
-impl OutputPath {
-    fn resolve(decl: &OutputDecl, params: &Params) -> Result<Self, Error> {
-        match &decl.path {
-            OutputTemplate::Literal(path) => Self::normalize(path, decl.line),
-            OutputTemplate::Template(template) => {
-                Self::normalize(&substitute(template, params, decl.line)?, decl.line)
-            }
-        }
-    }
-
-    fn normalize(value: &str, line: Line) -> Result<Self, Error> {
-        let mut path = PathBuf::new();
-        for component in Path::new(value).components() {
-            match component {
-                Component::Normal(name) => path.push(name),
-                Component::CurDir => (),
-                Component::ParentDir if path.pop() => (),
-                _ => return Err(line.error(ErrorKind::OutputOutsideDirectory(value.to_owned()))),
-            }
-        }
-        if path.as_os_str().is_empty()
-            || path.starts_with(".ensaio")
-            || value.contains("://")
-            || value.starts_with('#')
-            || value.ends_with('/')
-        {
-            return Err(line.error(ErrorKind::InvalidOutput(value.to_owned())));
-        }
-        Ok(Self(path))
-    }
-
-    fn overlaps(&self, other: &Self) -> bool {
-        self.0.starts_with(&other.0) || other.0.starts_with(&self.0)
-    }
-
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-
-    /// The containing directory, which is empty for a file in the document directory.
-    pub fn parent(&self) -> &Path {
-        self.0.parent().unwrap_or(Path::new(""))
-    }
-}
-
-impl AsRef<Path> for OutputPath {
-    fn as_ref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl fmt::Display for OutputPath {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.display().fmt(f)
-    }
-}
-
-fn substitute(template: &str, params: &Params, line: Line) -> Result<String, Error> {
-    let mut rest = template;
-    let mut value = String::new();
-    while let Some((prefix, tail)) = rest.split_once('{') {
-        let (name, suffix) = tail
-            .split_once('}')
-            .ok_or_else(|| line.error(ErrorKind::UnclosedPlaceholder))?;
-        value.push_str(prefix);
-        value.push_str(
-            params
-                .get(name)
-                .ok_or_else(|| line.error(ErrorKind::UnknownParameter(name.to_owned())))?,
-        );
-        rest = suffix;
-    }
-    value.push_str(rest);
-    Ok(value)
-}
 
 /// The position of a job in the [`Plan`] that issued it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -99,7 +18,6 @@ pub struct Job {
     pub id: HeadingId,
     pub line: Line,
     pub blocks: Vec<Block>,
-    pub outputs: Vec<OutputPath>,
     /// Prerequisites in the same plan, expanded to executable sections.
     pub dependencies: Vec<JobIndex>,
 }
@@ -257,8 +175,6 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
         expanded: vec![None; n],
         edges: BTreeSet::new(),
     };
-    let mut outputs: BTreeMap<OutputPath, &HeadingId> = BTreeMap::new();
-    let mut resolved: BTreeMap<usize, Vec<OutputPath>> = BTreeMap::new();
     for (i, section) in sections.iter().enumerate() {
         if let Some(parent) = section.parent {
             graph.children[parent].push(i);
@@ -276,25 +192,6 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
                 ancestor = sections[parent].parent;
             }
             graph.links[i].push((target, dep.line));
-        }
-        let mut paths = vec![];
-        for decl in &section.outputs {
-            if section.blocks.is_empty() {
-                return Err(decl.line.error(ErrorKind::OutputWithoutFence));
-            }
-            let path = OutputPath::resolve(decl, &params)?;
-            if let Some((other, owner)) = outputs.iter().find(|(other, _)| path.overlaps(other)) {
-                return Err(decl.line.error(ErrorKind::OutputConflict {
-                    path: path.to_string(),
-                    other: other.to_string(),
-                    owner: (*owner).clone(),
-                }));
-            }
-            outputs.insert(path.clone(), &section.id);
-            paths.push(path);
-        }
-        if !section.blocks.is_empty() {
-            resolved.insert(i, paths);
         }
     }
     let mut selectable = vec![];
@@ -326,7 +223,13 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
             }
         }
     } else {
-        selected.extend(resolved.keys());
+        selected.extend(
+            sections
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| !s.blocks.is_empty())
+                .map(|(i, _)| i),
+        );
     }
     // Selection is closed over prerequisites, so every edge into it starts inside it.
     let positions: BTreeMap<usize, JobIndex> = selected
@@ -346,7 +249,6 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
             id: sections[i].id.clone(),
             line: sections[i].line,
             blocks: sections[i].blocks.clone(),
-            outputs: resolved.remove(&i).unwrap_or_default(),
             dependencies: dependencies.remove(&i).unwrap_or_default(),
         })
         .collect();

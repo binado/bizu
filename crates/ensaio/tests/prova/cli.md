@@ -11,10 +11,6 @@ ensaio:
 
 # Clean observations
 
-Produces:
-
-- [Clean data](data/clean.csv)
-
 ```sh
 mkdir -p data
 printf '%s\n' "$MIN_COVERAGE" > data/clean.csv
@@ -25,10 +21,6 @@ printf '%s\n' "$MIN_COVERAGE" > data/clean.csv
 Depends on:
 
 - [Clean observations](#clean-observations)
-
-Produces:
-
-- `results/{MIN_COVERAGE}/fit.csv`
 
 ```sh
 mkdir -p results/$MIN_COVERAGE
@@ -62,8 +54,8 @@ $ ens list methods.md
 
 ```text
 #clean-observations	Clean observations	methods.md:7	
-#fit-the-model	Fit the model	methods.md:18	
-#figure	Figure 2	methods.md:33	
+#fit-the-model	Fit the model	methods.md:14	
+#figure	Figure 2	methods.md:25	
 ```
 
 ## Plan selects prerequisites without running them
@@ -77,10 +69,8 @@ $ ens plan methods.md#figure --set MIN_COVERAGE=0.90
 ```text
 param MIN_COVERAGE=0.90
 job clean-observations	methods.md:7
-  produces data/clean.csv
-job fit-the-model	methods.md:18
-  produces results/0.90/fit.csv
-job figure	methods.md:33
+job fit-the-model	methods.md:14
+job figure	methods.md:25
 clean-observations → fit-the-model
 fit-the-model → figure
 ```
