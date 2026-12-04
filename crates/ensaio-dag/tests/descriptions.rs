@@ -33,8 +33,7 @@ fn paragraph_after_another_node_is_not_a_description() {
 
 #[test]
 fn a_label_is_not_a_description() {
-    let doc =
-        "# A\n\nProduces:\n\n- `out`\n\n```sh\ntrue\n```\n\n# B\n\nDepends on:\n\n- [A](#a)\n";
+    let doc = "# A\n\n```sh\ntrue\n```\n\n# B\n\nDepends on:\n\n- [A](#a)\n";
     assert_eq!(descriptions(doc), [None, None]);
 }
 

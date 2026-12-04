@@ -14,9 +14,13 @@ fn declarations_and_invalid_graphs() {
         ("# A\ntext\nDepends on:\n", "standalone"),
         ("# A\nDepends on:\n\n1. [x](#x)", "bullet list"),
         ("# A\nDepends on:\n\n- `x`", "invalid Depends on:"),
-        ("# A\nProduces:\n\n- [x](a) extra", "one link"),
-        ("# A\nProduces:\n\n- `a`\n\nProduces:\n\n- `b`", "repeated"),
-        ("# A\nProduces:\n\n- `a`", "requires a run fence"),
+        ("# A\nDepends on:\n\n- [x](#x) extra", "one link"),
+        (
+            "# A\nDepends on:\n\n- [x](#x)\n\nDepends on:\n\n- [y](#y)",
+            "repeated",
+        ),
+        ("# A\nProduces:\n\n- `a`", "reserved"),
+        ("# A\ntext\nProduces:\n", "reserved"),
         ("# A\nFor each:\n", "reserved"),
         ("---\nensaio: {matrix: {}}\n---", "reserved"),
         ("---\nensaio: {loop: {}}\n---", "reserved"),
@@ -34,11 +38,6 @@ fn declarations_and_invalid_graphs() {
             &format!("# A\nDepends on:\n\n- [B](#b)\n\n## B\n{RUN}"),
             "structural group",
         ),
-        (&format!("# A\nProduces:\n\n- `../a`\n\n{RUN}"), "outside"),
-        (
-            &format!("# A\nProduces:\n\n- `{{X}}`\n\n{RUN}"),
-            "unknown parameter",
-        ),
     ] {
         let message = error(doc);
         assert!(
@@ -49,19 +48,20 @@ fn declarations_and_invalid_graphs() {
 }
 
 #[test]
-fn parameters_and_collisions() {
-    let book = parse(&format!("---\nensaio: {{params: {{SITE: north, PATH: /bin}}}}\n---\n# A\nProduces:\n\n- `out/{{SITE}}`\n\n{RUN}\n# B\nProduces:\n\n- [south](out/south)\n\n{RUN}")).unwrap();
-    let p = plan(&book, Some("a"), &Params::new()).unwrap();
-    assert_eq!(
-        p.jobs().next().unwrap().1.outputs[0].to_string(),
-        "out/north"
-    );
+fn parameter_overrides() {
+    let book = parse(&format!(
+        "---\nensaio: {{params: {{SITE: north}}}}\n---\n# A\n{RUN}"
+    ))
+    .unwrap();
     let overrides = Params::from([("SITE".into(), "south".into())]);
+    let p = plan(&book, Some("a"), &overrides).unwrap();
+    assert_eq!(p.params()["SITE"], "south");
+    let unknown = Params::from([("OTHER".into(), "x".into())]);
     assert!(
-        plan(&book, Some("a"), &overrides)
+        plan(&book, Some("a"), &unknown)
             .unwrap_err()
             .to_string()
-            .contains("already declared")
+            .contains("unknown parameter OTHER")
     );
 }
 

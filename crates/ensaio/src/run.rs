@@ -1,12 +1,11 @@
-use crate::outputs::{Outputs, private_dir};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use ensaio_dag::{Job, Plan};
 use ensaio_exec::{Finished, Output, Runner, Signal, Status, Stdin};
 use std::{
-    fmt,
-    io::{self, IsTerminal, Write},
+    fmt, fs,
+    io::{self, ErrorKind, IsTerminal, Write},
     num::NonZeroUsize,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// How a run ended without a job failure.
@@ -15,41 +14,27 @@ pub enum RunOutcome {
     Interrupted(Signal),
 }
 
-/// Stage the job's outputs, run it, then check them, or restore the originals if it did not
-/// succeed.
-fn run_job(
-    job: &Job,
-    dir: &Path,
-    state: &Path,
-    runner: &Runner,
-    launch: &dyn Fn() -> io::Result<Finished>,
-) -> Result<Finished> {
-    let mut outputs = Outputs::new(dir, state)?;
-    let result = outputs.stage(&job.outputs).and_then(|()| {
-        let finished = launch()?;
-        match finished.status {
-            Status::Exited(status) if !status.success() => bail!("shell exited with {status}"),
-            Status::TimedOut => bail!("timed out"),
-            Status::Interrupted => return Ok(finished),
-            Status::Exited(_) => (),
-        }
-        outputs.verify()?;
-        if runner.interrupted().is_some() {
-            return Ok(Finished {
-                status: Status::Interrupted,
-                ..finished
-            });
-        }
-        Ok(finished)
-    });
-    match &result {
-        Ok(finished) if finished.succeeded() => (),
-        Ok(_) => outputs.restore().context("job interrupted")?,
-        Err(e) => outputs
-            .restore()
-            .with_context(|| format!("job failed: {e:#}"))?,
+/// The `.ensaio` directory for logs and scratch files.
+fn private_dir(dir: &Path) -> Result<PathBuf> {
+    let path = dir.join(".ensaio");
+    match fs::create_dir(&path) {
+        Ok(()) => (),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
     }
-    result
+    if !fs::symlink_metadata(&path)?.is_dir() {
+        bail!("expected a directory at {}", path.display());
+    }
+    Ok(path)
+}
+
+fn run_job(launch: &dyn Fn() -> io::Result<Finished>) -> Result<Finished> {
+    let finished = launch()?;
+    match finished.status {
+        Status::Exited(status) if !status.success() => bail!("shell exited with {status}"),
+        Status::TimedOut => bail!("timed out"),
+        Status::Exited(_) | Status::Interrupted => Ok(finished),
+    }
 }
 
 // The terminal can be gone after a hangup, so a failed write must not panic.
@@ -86,7 +71,7 @@ pub fn run(plan: &Plan, dir: &Path, jobs: NonZeroUsize) -> Result<RunOutcome> {
     let results = runner.run(
         &steps,
         &edges,
-        |i, launch| run_job(all[i], dir, &state, &runner, launch),
+        |_, launch| run_job(launch),
         |i, result| match result {
             Ok(finished) if finished.status == Status::Interrupted => {
                 report(format_args!("interrupted {}", all[i].id))

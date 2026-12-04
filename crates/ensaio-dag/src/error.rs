@@ -19,14 +19,12 @@ pub enum Error {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Declaration {
     DependsOn,
-    Produces,
 }
 
 impl Declaration {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::DependsOn => "Depends on:",
-            Self::Produces => "Produces:",
         }
     }
 }
@@ -86,20 +84,4 @@ pub enum ErrorKind {
     MixedRunFence,
     #[error("structural group cannot declare dependencies")]
     GroupWithDependencies,
-    #[error("Produces: requires a run fence")]
-    OutputWithoutFence,
-    #[error("unclosed parameter placeholder")]
-    UnclosedPlaceholder,
-    #[error("unknown parameter {0}")]
-    UnknownParameter(String),
-    #[error("output outside document directory: {0}")]
-    OutputOutsideDirectory(String),
-    #[error("expected a document-relative output file: {0}")]
-    InvalidOutput(String),
-    #[error("output {path} conflicts with {other} already declared by #{owner}")]
-    OutputConflict {
-        path: String,
-        other: String,
-        owner: HeadingId,
-    },
 }

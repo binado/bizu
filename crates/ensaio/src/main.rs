@@ -1,6 +1,5 @@
 mod cli;
 mod description;
-mod outputs;
 mod run;
 
 use anyhow::{Context, Result};
@@ -29,7 +28,7 @@ fn list(book: &Runbook, plan: &Plan, path: &str) {
     }
 }
 
-fn help(book: &Runbook, plan: &Plan, id: &str) {
+fn help(book: &Runbook, id: &str) {
     let section = book
         .sections()
         .iter()
@@ -44,16 +43,6 @@ fn help(book: &Runbook, plan: &Plan, id: &str) {
         println!("\nDepends on:");
         for id in dependencies {
             println!("  #{id}");
-        }
-    }
-    let outputs = plan
-        .jobs()
-        .find(|(_, job)| job.id.as_str() == id)
-        .map_or(&[][..], |(_, job)| &job.outputs);
-    if !outputs.is_empty() {
-        println!("\nProduces:");
-        for output in outputs {
-            println!("  {output}");
         }
     }
 }
@@ -76,7 +65,7 @@ fn main() -> Result<ExitCode> {
     match action {
         Action::List { .. } => list(&book, &plan, path),
         Action::Help(_) => match fragment {
-            Some(id) => help(&book, &plan, id),
+            Some(id) => help(&book, id),
             None => list(&book, &plan, path),
         },
         Action::Plan(_) => {
@@ -85,9 +74,6 @@ fn main() -> Result<ExitCode> {
             }
             for (_, job) in plan.jobs() {
                 println!("job {}\t{}:{}", job.id, path, job.line.number());
-                for output in &job.outputs {
-                    println!("  produces {output}");
-                }
             }
             for (from, to) in plan.edges() {
                 println!("{from} → {to}");

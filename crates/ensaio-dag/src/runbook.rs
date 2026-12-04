@@ -56,20 +56,6 @@ pub(crate) struct Dependency {
 }
 
 #[derive(Debug)]
-pub(crate) enum OutputTemplate {
-    /// A link destination, used verbatim.
-    Literal(String),
-    /// A code span that may contain `{PARAM}` placeholders.
-    Template(String),
-}
-
-#[derive(Debug)]
-pub(crate) struct OutputDecl {
-    pub path: OutputTemplate,
-    pub line: Line,
-}
-
-#[derive(Debug)]
 pub struct Section {
     pub(crate) id: HeadingId,
     pub(crate) title: String,
@@ -79,7 +65,6 @@ pub struct Section {
     pub(crate) line: Line,
     pub(crate) blocks: Vec<Block>,
     pub(crate) dependencies: Vec<Dependency>,
-    pub(crate) outputs: Vec<OutputDecl>,
 }
 
 impl Section {

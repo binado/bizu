@@ -59,7 +59,7 @@ fn list_ends_each_row_with_the_first_sentence_of_the_description() {
 }
 
 #[test]
-fn help_shows_description_dependencies_and_outputs() {
+fn help_shows_description_and_dependencies() {
     let dir = fixture(PAPER);
     assert_eq!(
         ens(&dir, &["help", "methods.md#fit-the-model"]),
@@ -67,13 +67,11 @@ fn help_shows_description_dependencies_and_outputs() {
          \n\
          Fits one model per site using the cleaned data. Results go under results/.\n\
          \n\
-         Depends on:\n  #clean-observations\n\
-         \n\
-         Produces:\n  results/north/fit.csv\n  results/central/fit.csv\n  results/south/fit.csv\n"
+         Depends on:\n  #clean-observations\n"
     );
     assert_eq!(
         ens(&dir, &["help", "methods.md#table-1"]),
-        "Table 1 (#table-1)\n\nDepends on:\n  #fit-the-model\n\nProduces:\n  table-1.csv\n"
+        "Table 1 (#table-1)\n\nDepends on:\n  #fit-the-model\n"
     );
 }
 
@@ -115,28 +113,12 @@ fn execute_figure_then_whole_paper() {
 }
 
 #[test]
-fn partial_loop_restores_only_original_outputs() {
+fn failed_prerequisite_skips_consumers() {
     let dir = fixture(&PAPER.replace("  cp data/", "  test \"$site\" != central\n  cp data/"));
-    let old = dir.path().join("results/central/fit.csv");
-    fs::create_dir_all(old.parent().unwrap()).unwrap();
-    fs::write(&old, "old").unwrap();
     let out = run(&dir, &["methods.md#main-results"]);
     assert!(!out.status.success());
-    assert_eq!(fs::read_to_string(old).unwrap(), "old");
-    assert!(!dir.path().join("results/north/fit.csv").exists());
+    assert!(!dir.path().join("figure-2.csv").exists());
     assert!(String::from_utf8_lossy(&out.stderr).contains("skipped figure-2"));
-}
-
-#[test]
-fn stale_file_cannot_satisfy_missing_output() {
-    let dir = fixture("# A\nProduces:\n\n- `stale`\n- `partial`\n\n```sh\ntouch partial\n```");
-    fs::write(dir.path().join("stale"), "original").unwrap();
-    assert!(!run(&dir, &["methods.md"]).status.success());
-    assert_eq!(
-        fs::read_to_string(dir.path().join("stale")).unwrap(),
-        "original"
-    );
-    assert!(!dir.path().join("partial").exists());
 }
 
 fn wait_for(path: &Path) {
@@ -152,23 +134,18 @@ fn wait_for(path: &Path) {
 }
 
 #[test]
-fn interrupt_kills_descendant_before_restoring_output() {
+fn interrupt_kills_descendants() {
     use nix::{
         sys::signal::{Signal, kill},
         unistd::Pid,
     };
     let dir = fixture(
-        "# A\nProduces:\n\n- `result`\n\n```sh\necho partial > result\n(trap '' TERM; touch ready; while test ! -e release; do sleep 0.02; done; touch survived) &\nwait\n```",
+        "# A\n```sh\n(trap '' TERM; touch ready; while test ! -e release; do sleep 0.02; done; touch survived) &\nwait\n```",
     );
-    fs::write(dir.path().join("result"), "original").unwrap();
     let mut child = command(dir.path(), &["run", "methods.md"]).spawn().unwrap();
     wait_for(&dir.path().join("ready"));
     kill(Pid::from_raw(child.id() as i32), Signal::SIGINT).unwrap();
     assert!(!child.wait().unwrap().success());
-    assert_eq!(
-        fs::read_to_string(dir.path().join("result")).unwrap(),
-        "original"
-    );
     fs::write(dir.path().join("release"), "").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(!dir.path().join("survived").exists());
@@ -271,30 +248,14 @@ fn shared_fit_releases_both_consumers_only_after_success() {
 }
 
 #[test]
-fn output_path_cannot_traverse_external_symlink() {
-    let dir =
-        fixture("# A\nProduces:\n\n- `linked/output`\n\n```sh\necho changed > linked/output\n```");
-    let external = tempdir().unwrap();
-    fs::write(external.path().join("output"), "original").unwrap();
-    std::os::unix::fs::symlink(external.path(), dir.path().join("linked")).unwrap();
-    assert!(!run(&dir, &["methods.md"]).status.success());
-    assert_eq!(
-        fs::read_to_string(external.path().join("output")).unwrap(),
-        "original"
-    );
-}
-
-#[test]
-fn interrupt_restores_both_active_jobs() {
+fn interrupt_stops_active_jobs_and_skips_pending() {
     use nix::{
         sys::signal::{Signal, kill},
         unistd::Pid,
     };
-    let jobs = ["one","two","three"].map(|id| format!("# {id}\nProduces:\n\n- `{id}`\n\n```sh\necho partial > {id}\ntouch {id}-started\n{GATE}\n```\n"));
+    let jobs = ["one", "two", "three"]
+        .map(|id| format!("# {id}\n```sh\ntouch {id}-started\n{GATE}\n```\n"));
     let dir = fixture(&jobs.join("\n"));
-    for id in ["one", "two"] {
-        fs::write(dir.path().join(id), "original").unwrap();
-    }
     let child = parallel(&dir, "methods.md");
     for id in ["one", "two"] {
         wait_for(&dir.path().join(format!("{id}-started")));
@@ -302,9 +263,6 @@ fn interrupt_restores_both_active_jobs() {
     kill(Pid::from_raw(child.id() as i32), Signal::SIGINT).unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(!out.status.success());
-    for id in ["one", "two"] {
-        assert_eq!(fs::read_to_string(dir.path().join(id)).unwrap(), "original");
-    }
     assert!(!dir.path().join("three-started").exists());
     assert!(String::from_utf8_lossy(&out.stderr).contains("skipped three"));
 }

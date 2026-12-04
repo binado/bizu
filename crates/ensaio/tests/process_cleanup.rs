@@ -1,7 +1,7 @@
 use std::{fs, process::Command, thread, time::Duration};
 
 #[test]
-fn missing_output_stops_background_writer_before_restoring() {
+fn failed_job_stops_background_writer() {
     for jobs in ["1", "2"] {
         let dir = tempfile::tempdir().unwrap();
         let result = dir.path().join("result");
@@ -9,13 +9,8 @@ fn missing_output_stops_background_writer_before_restoring() {
         fs::write(
             dir.path().join("methods.md"),
             r#"# A
-Produces:
-
-- `result`
-- `missing`
 
 ```sh
-echo partial > result
 (
     trap '' TERM
     touch ready
@@ -28,6 +23,7 @@ echo partial > result
     echo overwritten > result
 ) </dev/null >/dev/null 2>&1 &
 while test ! -e ready; do sleep 0.02; done
+exit 3
 ```
 "#,
         )
@@ -39,8 +35,7 @@ while test ! -e ready; do sleep 0.02; done
             .unwrap();
         assert!(!output.status.success());
         assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains("missing declared output file missing")
+            String::from_utf8_lossy(&output.stderr).contains("shell exited with exit status: 3")
         );
         fs::write(dir.path().join("release"), "").unwrap();
         thread::sleep(Duration::from_millis(100));
@@ -54,9 +49,6 @@ fn successful_job_stops_background_process_holding_log_pipe() {
     fs::write(
         dir.path().join("methods.md"),
         r#"# A
-Produces:
-
-- `result`
 
 ```sh
 echo foreground > result

@@ -9,7 +9,7 @@ Ensaio, formerly roda, began as one grammar: methods documents whose shell fence
 ```
 ensaio-core Markdown → Document, patterns and walker, attributes, frontmatter, diagnostics, rewriter
 ensaio-exec Step execution: scripts and argv, process groups, capture, signals, timeouts
-ensaio-dag  methods grammar (Depends on, Produces, params, outputs) and Plan   → core, exec
+ensaio-dag  methods grammar (Depends on, params) and Plan                      → core, exec
 ensaio      CLI                                                                  → ensaio-dag, exec
 prova       test grammar, comparison, bless                                      → core, exec
 ```
@@ -71,13 +71,12 @@ Frontmatter offers `deserialize::<T>()`, which deserializes directly through ser
 Each grammar declares the nodes it recognizes. The core walks the tree and dispatches to those handlers.
 
 ```rust
-enum Methods { Shell(ShellFence), DependsOn(Vec<Dependency>), Produces(Vec<OutputDecl>) }
+enum Methods { Shell(ShellFence), DependsOn(Vec<Dependency>) }
 
 let grammar = Grammar::<Methods>::new()
     .fence("sh",   |f| shell(Shell::Sh, f))
     .fence("bash", |f| shell(Shell::Bash, f))
     .label("Depends on:", |a| Ok(Methods::DependsOn(a.list()?.map(dependency).collect()?)))
-    .label("Produces:",   |a| Ok(Methods::Produces(a.list()?.map(output).collect()?)))
     .ignore(Pattern::any_fence())
     .strict();
 
@@ -158,7 +157,7 @@ The signal and process-cleanup tests in `crates/ensaio/tests` move with this cod
 
 ### ensaio-dag
 
-ensaio-dag holds what `ensaio-core` contains today beyond parsing: the `Depends on:` and `Produces:` labels (with `For each:` reserved), `sh` and `bash` fences and `skip=true`, `ensaio.params` and `{PARAM}` substitution, `OutputPath`, `Runbook`, `Plan` and `Job`. Each job becomes one `Step` with one `Script` per fence.
+ensaio-dag holds what `ensaio-core` contains today beyond parsing: the `Depends on:` label (with `For each:` and `Produces:` reserved), `sh` and `bash` fences and `skip=true`, `ensaio.params`, `Runbook`, `Plan` and `Job`. Each job becomes one `Step` with one `Script` per fence.
 
 ensaio-dag owns the table that maps fence languages to interpreters. `sh` and `bash` are built in, and the frontmatter can extend the table:
 
@@ -196,7 +195,7 @@ It runs strict with no ignores, so unlabelled fences are errors without any chec
 Where the code departs from the sketches above:
 
 - `Cmd::Script` also carries a `name`, such as `fence at line 12`, which the driver prints when the script fails.
-- `Runner::run(steps, edges, around, finished)` takes two callbacks. `around` runs on the step's thread and wraps the launch it is handed, so the CLI stages, verifies and restores declared outputs around each job. `finished` runs on the calling thread as each step ends, for live reporting. `Runner::execute(step)` runs a single step.
+- `Runner::run(steps, edges, around, finished)` takes two callbacks. `around` runs on the step's thread and wraps the launch it is handed, so the CLI turns each job's exit status into a result. `finished` runs on the calling thread as each step ends, for live reporting. `Runner::execute(step)` runs a single step.
 - `Env` is either `Inherit` (variables set over the runner's environment) or `Clear` (only the given variables).
 - Not yet implemented: `Stdin::Bytes`, running a script that starts with `#!` directly, and `Grammar::within`. No consumer needs them yet, and running shebang scripts directly would change how existing `sh` fences behave.
 - prova ignores plain-text labels, so `Note:` before a fence stays prose and the fence is still checked. An indented code block (four spaces) is prose, so prova cannot report it as an indented fence.
