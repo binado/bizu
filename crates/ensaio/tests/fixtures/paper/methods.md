@@ -8,6 +8,8 @@ ensaio:
 
 ## Preparation
 
+Prepares the observations that every later step uses.
+
 ### Clean observations
 
 Produces:
@@ -20,6 +22,8 @@ printf '%s\n' "$MIN_COVERAGE" > data/clean.csv
 ```
 
 ## Fit the model
+
+Fits one model per site using the cleaned data. Results go under `results/`.
 
 Depends on:
 
@@ -49,6 +53,8 @@ echo ok > diagnostics.txt
 ```
 
 ## Figure 2
+
+Combines the [fitted models](#fit-the-model) into the *second* figure.
 
 Depends on:
 

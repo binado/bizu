@@ -12,8 +12,8 @@ mod walk;
 pub use attrs::{AttrError, Attrs};
 pub use diagnostic::Diagnostic;
 pub use document::{
-    Annotated, Document, Fence, Heading, HeadingId, Inline, Item, Label, List, Node, Section,
-    SectionId, Span,
+    Annotated, Document, Fence, Heading, HeadingId, Inline, Item, Label, List, Node, Paragraph,
+    Section, SectionId, Span,
 };
 pub use frontmatter::{Frontmatter, FrontmatterError};
 pub use rewrite::{Overlap, Rewriter, fence};

@@ -19,9 +19,12 @@ paper=$(mktemp -d)
 cp crates/ensaio/tests/fixtures/paper/methods.md "$paper/"
 cd "$paper"
 ens list methods.md
+ens help 'methods.md#fit-the-model'
 ens plan 'methods.md#figure-2'
 ens run 'methods.md#main-results' --jobs 2 --set MIN_COVERAGE=0.90
 ```
+
+`ens list` prints each selectable heading with its location and the first sentence of its description. `ens help 'methods.md#heading'` prints the heading's full description, its dependencies and its declared outputs. Without a fragment, `ens help` behaves like `ens list`.
 
 A file target runs the whole document. A heading target runs its selected jobs and their prerequisites. Each invocation reruns shared prerequisites once.
 
@@ -30,6 +33,7 @@ A file target runs the whole document. A heading target runs its selected jobs a
 - Shell fences marked with `sh` or `bash` run by default. Pass `skip=true` (e.g. `sh skip=true`) to opt out. Each fence starts a fresh shell in the document directory. Ensaio enables `-eu` in both shells and `pipefail` in Bash.
 - Serial runs inherit stdin from a pipe or redirected file. With terminal input or `--jobs` greater than one, fences receive EOF.
 - If a fence starts work in the background to produce an output, use `wait` in that fence. Ensaio stops remaining processes in the job’s process group when the foreground work finishes, before checking outputs.
+- Describe a section with a plain paragraph directly under its heading. `ens list` and `ens help` show it as plain text: code and link text stay, emphasis markers and link destinations go. A paragraph after a fence, label, list or other block is ordinary prose, not a description.
 - Write `Depends on:` as a paragraph followed by a bullet list of heading links. Link to a group to select its runnable descendants, or collect links under a dependency-only heading to define an aggregate.
 - Declare files with `Produces:` followed by a bullet list of file links or code spans. Code spans accept `{PARAM}` placeholders. Failed jobs restore previous outputs.
 - On `SIGINT`, `SIGTERM`, or `SIGHUP`, Ensaio stops running jobs, restores their outputs, and exits with 128 plus the signal number. Hangups stay ignored under `nohup`.

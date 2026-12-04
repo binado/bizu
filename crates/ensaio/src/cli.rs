@@ -2,7 +2,11 @@ use clap::{Args, Parser, Subcommand};
 use std::num::NonZeroUsize;
 
 #[derive(Parser)]
-#[command(version, about = "Reproduce results from a Markdown methods document")]
+#[command(
+    version,
+    about = "Reproduce results from a Markdown methods document",
+    disable_help_subcommand = true
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Action,
@@ -10,8 +14,10 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Action {
-    /// List selectable headings and their fragments.
+    /// List selectable headings, their fragments and the first sentence of their descriptions.
     List { document: String },
+    /// Describe a heading: its description, dependencies and declared outputs.
+    Help(Target),
     /// Show the jobs and dependencies selected by a target.
     Plan(Target),
     /// Execute the target and its prerequisites.

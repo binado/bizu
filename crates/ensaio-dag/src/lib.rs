@@ -180,11 +180,11 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
     // A label line inside a longer paragraph is a mistake, not prose.
     let mut faults: Vec<Fault> = vec![];
     for node in doc.sections().flat_map(|(_, s)| s.nodes()) {
-        let Node::Paragraph(span) = node else {
+        let Node::Paragraph(paragraph) = node else {
             continue;
         };
         let found = doc
-            .source(*span)
+            .source(paragraph.span())
             .lines()
             .map(str::trim)
             .find_map(|l| match l {
@@ -196,8 +196,10 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
             });
         match found {
             None => {}
-            Some(None) => faults.push(ErrorKind::Reserved(FOR_EACH).at(*span)),
-            Some(Some(label)) => faults.push(ErrorKind::LabelNotStandalone(label).at(*span)),
+            Some(None) => faults.push(ErrorKind::Reserved(FOR_EACH).at(paragraph.span())),
+            Some(Some(label)) => {
+                faults.push(ErrorKind::LabelNotStandalone(label).at(paragraph.span()))
+            }
         }
     }
 
@@ -219,6 +221,10 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                     book.sections.push(Section {
                         id: heading.id().clone(),
                         title: heading.title().to_owned(),
+                        description: match section.nodes().first() {
+                            Some(Node::Paragraph(paragraph)) => Some(paragraph.text().to_owned()),
+                            _ => None,
+                        },
                         parent: section.parent().and_then(|p| index.get(&p).copied()),
                         line: line(heading.span()),
                         blocks: vec![],
