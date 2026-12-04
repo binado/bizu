@@ -61,9 +61,9 @@ $ ens list methods.md
 `stdout`:
 
 ```text
-#clean-observations	Clean observations	methods.md:7
-#fit-the-model	Fit the model	methods.md:18
-#figure	Figure 2	methods.md:33
+#clean-observations	Clean observations	methods.md:7	
+#fit-the-model	Fit the model	methods.md:18	
+#figure	Figure 2	methods.md:33	
 ```
 
 ## Plan selects prerequisites without running them

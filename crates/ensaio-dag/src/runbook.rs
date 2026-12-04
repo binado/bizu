@@ -73,6 +73,7 @@ pub(crate) struct OutputDecl {
 pub struct Section {
     pub(crate) id: HeadingId,
     pub(crate) title: String,
+    pub(crate) description: Option<String>,
     /// Index of an earlier section in the same runbook.
     pub(crate) parent: Option<usize>,
     pub(crate) line: Line,
@@ -90,8 +91,18 @@ impl Section {
         &self.title
     }
 
+    /// The plain text of the paragraph that directly follows the heading, if there is one.
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+
     pub fn line(&self) -> Line {
         self.line
+    }
+
+    /// Headings this section declares with `Depends on:`, in document order.
+    pub fn dependencies(&self) -> impl Iterator<Item = &HeadingId> {
+        self.dependencies.iter().map(|d| &d.target)
     }
 }
 

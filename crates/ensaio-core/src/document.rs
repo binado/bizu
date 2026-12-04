@@ -311,6 +311,8 @@ pub struct Document<'src> {
     newlines: Vec<usize>,
 }
 
+const OPTIONS: Options = Options::ENABLE_STRIKETHROUGH.union(Options::ENABLE_HEADING_ATTRIBUTES);
+
 type Token<'a> = (Event<'a>, Range<usize>);
 
 // Consume one balanced Markdown element, including its opening and closing tags.
@@ -449,8 +451,7 @@ impl<'src> Document<'src> {
             Some((frontmatter, end)) => (Some(frontmatter), end),
             None => (None, 0),
         };
-        let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_HEADING_ATTRIBUTES;
-        let events: Vec<Token> = Parser::new_ext(&text[body_start..], options)
+        let events: Vec<Token> = Parser::new_ext(&text[body_start..], OPTIONS)
             .into_offset_iter()
             .map(|(event, r)| (event, r.start + body_start..r.end + body_start))
             .collect();
@@ -567,6 +568,19 @@ impl<'src> Document<'src> {
     pub fn source(&self, span: Span) -> &'src str {
         &self.text[span.range()]
     }
+
+    /// The text of a paragraph without Markdown syntax. Code and link text stay, link
+    /// destinations and emphasis markers go, and every run of whitespace becomes one space.
+    pub fn paragraph_text(&self, span: Span) -> String {
+        let words = Parser::new_ext(self.source(span), OPTIONS)
+            .filter_map(|event| match event {
+                Event::Text(t) | Event::Code(t) => Some(t.into_string()),
+                Event::SoftBreak | Event::HardBreak => Some(" ".to_owned()),
+                _ => None,
+            })
+            .collect::<String>();
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
 }
 
 #[cfg(test)]
@@ -592,6 +606,20 @@ mod tests {
                 Node::Prose(_) => "prose".into(),
             })
             .collect()
+    }
+
+    #[test]
+    fn paragraph_text_drops_syntax_and_collapses_whitespace() {
+        let doc = Document::parse(
+            "A *bold*  `code` and [a link](https://x.org),\nwrapped\\\nhard ~~gone~~.\n",
+        );
+        let Some(Node::Paragraph(span)) = doc.sections().flat_map(|(_, s)| s.nodes()).next() else {
+            panic!("expected a paragraph");
+        };
+        assert_eq!(
+            doc.paragraph_text(*span),
+            "A bold code and a link, wrapped hard gone."
+        );
     }
 
     #[test]

@@ -32,6 +32,70 @@ fn run(dir: &TempDir, args: &[&str]) -> Output {
     command(dir.path(), &["run"]).args(args).output().unwrap()
 }
 
+fn ens(dir: &TempDir, args: &[&str]) -> String {
+    success(command(dir.path(), args).output().unwrap())
+}
+
+#[test]
+fn list_ends_each_row_with_the_first_sentence_of_the_description() {
+    let dir = fixture(PAPER);
+    let listing = ens(&dir, &["list", "methods.md"]);
+    let rows: Vec<Vec<&str>> = listing.lines().map(|l| l.split('\t').collect()).collect();
+    assert!(rows.iter().all(|row| row.len() == 4));
+    let description = |id: &str| rows.iter().find(|row| row[0] == id).unwrap()[3];
+    assert_eq!(
+        description("#preparation"),
+        "Prepares the observations that every later step uses."
+    );
+    assert_eq!(
+        description("#fit-the-model"),
+        "Fits one model per site using the cleaned data."
+    );
+    assert_eq!(
+        description("#figure-2"),
+        "Combines the fitted models into the second figure."
+    );
+    assert_eq!(description("#table-1"), "");
+}
+
+#[test]
+fn help_shows_description_dependencies_and_outputs() {
+    let dir = fixture(PAPER);
+    assert_eq!(
+        ens(&dir, &["help", "methods.md#fit-the-model"]),
+        "Fit the model (#fit-the-model)\n\
+         \n\
+         Fits one model per site using the cleaned data. Results go under results/.\n\
+         \n\
+         Depends on:\n  #clean-observations\n\
+         \n\
+         Produces:\n  results/north/fit.csv\n  results/central/fit.csv\n  results/south/fit.csv\n"
+    );
+    assert_eq!(
+        ens(&dir, &["help", "methods.md#table-1"]),
+        "Table 1 (#table-1)\n\nDepends on:\n  #fit-the-model\n\nProduces:\n  table-1.csv\n"
+    );
+}
+
+#[test]
+fn help_without_a_fragment_lists_the_sections() {
+    let dir = fixture(PAPER);
+    assert_eq!(
+        ens(&dir, &["help", "methods.md"]),
+        ens(&dir, &["list", "methods.md"])
+    );
+}
+
+#[test]
+fn help_rejects_an_unknown_heading() {
+    let dir = fixture(PAPER);
+    let out = command(dir.path(), &["help", "methods.md#nope"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown heading #nope"));
+}
+
 #[test]
 fn execute_figure_then_whole_paper() {
     let dir = fixture(PAPER);

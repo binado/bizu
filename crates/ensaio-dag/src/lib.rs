@@ -219,6 +219,10 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                     book.sections.push(Section {
                         id: heading.id().clone(),
                         title: heading.title().to_owned(),
+                        description: match section.nodes().first() {
+                            Some(Node::Paragraph(span)) => Some(doc.paragraph_text(*span)),
+                            _ => None,
+                        },
                         parent: section.parent().and_then(|p| index.get(&p).copied()),
                         line: line(heading.span()),
                         blocks: vec![],
