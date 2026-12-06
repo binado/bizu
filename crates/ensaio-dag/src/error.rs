@@ -56,6 +56,8 @@ pub enum ErrorKind {
     InvalidLanguage(String),
     #[error("interpreter for {0} needs a program")]
     EmptyInterpreter(String),
+    #[error("invalid script extension {0}")]
+    InvalidExtension(String),
     #[error("invalid required command {0}")]
     InvalidRequirement(String),
     #[error("invalid fence option {0}")]

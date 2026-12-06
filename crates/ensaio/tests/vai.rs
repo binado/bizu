@@ -163,23 +163,28 @@ echo "$OMP_NUM_THREADS"
 fn a_missing_required_command_submits_nothing() {
     let daemon = Daemon::start(1);
     let dir = fixture(
-        "---\nensaio:\n  requires: [sh, ensaio-no-such-tool, ./tool]\n---\n\n# A\n\n```sh\ntrue\n```\n",
+        "---\nensaio:\n  requires: [sh, ensaio-no-such-tool, ./bin/tool, tool]\n---\n\n# A\n\n```sh\ntrue\n```\n",
     );
     let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
     let stderr = text(&output.stderr);
     assert!(!output.status.success());
     assert!(
-        stderr.contains("missing required commands: ensaio-no-such-tool, ./tool"),
+        stderr.contains("missing required commands: ensaio-no-such-tool, ./bin/tool, tool\n"),
         "{stderr}"
     );
     assert!(daemon.jobs().is_empty());
 
-    let tool = dir.path().join("tool");
+    // A relative PATH entry is taken from the document directory, where jobs run, even when
+    // `ens` runs elsewhere.
+    std::fs::create_dir(dir.path().join("bin")).unwrap();
+    let tool = dir.path().join("bin/tool");
     std::fs::write(&tool, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let document = dir.path().join("methods.md");
     let output = daemon
-        .run(dir.path(), &["methods.md"])
-        .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
+        .run(elsewhere.path(), &[document.to_str().unwrap()])
+        .env("PATH", "bin:/usr/bin:/bin")
         .output()
         .unwrap();
     let stderr = text(&output.stderr);

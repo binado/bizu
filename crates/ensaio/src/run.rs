@@ -50,7 +50,8 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// The commands of `plan` that jobs could not find. A name with a slash is a path from `dir`;
-/// any other is looked up on the `PATH` the jobs see, which a parameter can set.
+/// any other is looked up on the `PATH` the jobs see, which a parameter can set. Jobs run in
+/// `dir`, so relative `PATH` entries, including empty ones, are taken from there.
 fn missing<'p>(plan: &'p Plan, dir: &Path) -> Vec<&'p str> {
     let path = match plan.params().get("PATH") {
         Some(path) => OsString::from(path),
@@ -63,7 +64,7 @@ fn missing<'p>(plan: &'p Plan, dir: &Path) -> Vec<&'p str> {
             if command.contains('/') {
                 !is_executable(&dir.join(command))
             } else {
-                !env::split_paths(&path).any(|d| is_executable(&d.join(command)))
+                !env::split_paths(&path).any(|d| is_executable(&dir.join(d).join(command)))
             }
         })
         .collect()

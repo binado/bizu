@@ -272,6 +272,14 @@ fn invalid_frontmatter_settings() {
             "{interpreters: {jl: {argv: [julia]}}}",
             "an argv list, or a mapping",
         ),
+        (
+            "{interpreters: {py: {argv: [python], ext: a/b}}}",
+            "invalid script extension \"a/b\"",
+        ),
+        (
+            "{interpreters: {py: {argv: [python], ext: \"\"}}}",
+            "invalid script extension",
+        ),
         ("{cpus: 0}", "ensaio: invalid value: integer `0`"),
         ("{requires: [\"\"]}", "invalid required command"),
         ("[]", "ensaio must be a mapping"),

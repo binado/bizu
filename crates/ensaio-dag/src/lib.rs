@@ -131,6 +131,9 @@ fn metadata(frontmatter: Option<&Frontmatter>) -> Result<Metadata, Error> {
         }
         let interpreter = Interpreter::new(argv);
         let interpreter = match ext {
+            Some(ext) if ext.is_empty() || ext.contains('/') => {
+                return Err(line.error(ErrorKind::InvalidExtension(format!("{ext:?}"))));
+            }
             Some(ext) => interpreter.extension(ext),
             None => interpreter,
         };
