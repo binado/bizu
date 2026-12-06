@@ -1,0 +1,179 @@
+//! Running steps as jobs of the vai daemon.
+
+use crate::run::report;
+use anyhow::{Context, Result, bail};
+use ensaio_exec::{Finished, Runner, Status, Step};
+use nix::{
+    sys::signal::{Signal, killpg},
+    unistd::Pid,
+};
+use std::{
+    fs::File,
+    io::{self, Write},
+    os::unix::process::ExitStatusExt,
+    path::Path,
+    process::ExitStatus,
+    sync::mpsc::{self, RecvTimeoutError},
+    thread,
+    time::Duration,
+};
+use tokio::runtime::Runtime;
+use vai_api::{Argv, Client, Exit, JobId, JobRecord, JobState, SubmitOptions, Target};
+
+/// How often a waiting job checks for a termination signal.
+const POLL: Duration = Duration::from_millis(200);
+
+/// The record of a job that is final or stale.
+enum Wait {
+    Ended(JobRecord),
+    /// Cancelled on a termination signal.
+    Cancelled(JobRecord),
+}
+
+pub struct Vai {
+    client: Client,
+}
+
+impl Vai {
+    /// The daemon of the current user. If none runs, the first request starts one from this
+    /// executable.
+    pub fn from_env() -> Result<Self> {
+        Ok(Self {
+            client: Client::from_env()?.with_current_exe(),
+        })
+    }
+
+    /// Submit `step` as one job labelled `label`, wait for it, then write its output. A
+    /// termination signal that `runner` receives cancels the job.
+    pub fn run(
+        &self,
+        step: &Step,
+        label: &str,
+        scratch: &Path,
+        runner: &Runner,
+    ) -> Result<Finished> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        // The job reads its scripts while it runs, so they outlive the wait below.
+        let scripts = tempfile::Builder::new()
+            .prefix("step-")
+            .tempdir_in(scratch)?;
+        let (program, args) = step.argv(scripts.path())?;
+        let words = std::iter::once(program)
+            .chain(args)
+            .map(|word| {
+                word.into_string()
+                    .map_err(|_| anyhow::anyhow!("non-UTF-8 command"))
+            })
+            .collect::<Result<_>>()?;
+        // The daemon carries text only, as `vai submit` does.
+        let env = step
+            .environment()
+            .into_iter()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .collect();
+        let options = SubmitOptions::new().cwd(step.cwd()).env(env).label(label);
+        if runner.interrupted().is_some() {
+            return Ok(interrupted());
+        }
+        let id = runtime
+            .block_on(self.client.submit(Argv::new(words)?, options))
+            .context("submitting to vai")?;
+        report(format_args!("{label}: vai job {id}"));
+        let (record, cancelled) = match self.wait(&runtime, id, runner)? {
+            Wait::Ended(record) => (record, false),
+            Wait::Cancelled(record) => (record, true),
+        };
+        // Like a local step, a job leaves nothing running in its process group.
+        if let Some(process) = record.process() {
+            let _ = killpg(Pid::from_raw(process.pid() as i32), Signal::SIGKILL);
+        }
+        if cancelled {
+            // The terminal may not be reading, so skip the output rather than block on it.
+            return Ok(interrupted());
+        }
+        self.write_output(id, runner);
+        if runner.interrupted().is_some() {
+            return Ok(interrupted());
+        }
+        Ok(Finished {
+            status: Status::Exited(exit_status(&record)?),
+            stdout: vec![],
+            stderr: vec![],
+        })
+    }
+
+    /// Wait for the job to end, cancelling it on a termination signal.
+    fn wait(&self, runtime: &Runtime, id: JobId, runner: &Runner) -> Result<Wait> {
+        let target = || vec![Target::Job(id)];
+        let record = |waited: vai_api::Waited| {
+            waited
+                .jobs
+                .into_iter()
+                .next()
+                .context("the daemon forgot the job")
+        };
+        loop {
+            if runner.interrupted().is_some() {
+                runtime.block_on(self.client.cancel(target()))?;
+                let waited = runtime.block_on(self.client.wait(target(), None))?;
+                return Ok(Wait::Cancelled(record(waited)?));
+            }
+            let waited = runtime.block_on(self.client.wait(target(), Some(POLL)))?;
+            if !waited.timed_out {
+                return Ok(Wait::Ended(record(waited)?));
+            }
+        }
+    }
+
+    /// Copy the job's stdout and stderr logs, whole, so the output of jobs never mixes. A
+    /// termination signal stops the wait, since a reader that has stopped reading can block the
+    /// copy forever.
+    /// A log that cannot be read is reported, but the job's status stands.
+    fn write_output(&self, id: JobId, runner: &Runner) {
+        let paths = self.client.paths();
+        let (stdout, stderr) = (paths.stdout(id), paths.stderr(id));
+        let (done, copied) = mpsc::channel();
+        // Not joined: the process exits without it if a signal arrives first.
+        thread::spawn(move || {
+            copy(&stdout, &mut io::stdout().lock());
+            copy(&stderr, &mut io::stderr().lock());
+            let _ = done.send(());
+        });
+        while let Err(RecvTimeoutError::Timeout) = copied.recv_timeout(POLL) {
+            if runner.interrupted().is_some() {
+                break;
+            }
+        }
+    }
+}
+
+fn copy(log: &Path, out: &mut dyn Write) {
+    match File::open(log) {
+        // The terminal can be gone after a hangup, so a failed write is not an error.
+        Ok(mut file) => {
+            let _ = io::copy(&mut file, out);
+        }
+        Err(e) => report(format_args!("cannot read {}: {e}", log.display())),
+    }
+}
+
+fn interrupted() -> Finished {
+    Finished {
+        status: Status::Interrupted,
+        stdout: vec![],
+        stderr: vec![],
+    }
+}
+
+fn exit_status(record: &JobRecord) -> Result<ExitStatus> {
+    match (record.state(), record.exit()) {
+        (JobState::Succeeded | JobState::Failed, Some(Exit::Code(code))) => {
+            Ok(ExitStatus::from_raw((code & 0xff) << 8))
+        }
+        (JobState::Failed, Some(Exit::Signal(signal))) => Ok(ExitStatus::from_raw(signal)),
+        (JobState::Failed, None) => bail!("vai job {} could not start", record.id()),
+        (state, _) => bail!("vai job {} is {state}", record.id()),
+    }
+}

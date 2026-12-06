@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     path::{Path, PathBuf},
     time::Duration,
@@ -130,5 +131,13 @@ impl Step {
 
     pub fn cwd(&self) -> &Path {
         &self.cwd
+    }
+
+    /// The variables the step runs with: [`Env::Inherit`] reads this process's environment.
+    pub fn environment(&self) -> BTreeMap<OsString, OsString> {
+        match &self.env {
+            Env::Inherit(vars) => std::env::vars_os().chain(vars.iter().cloned()).collect(),
+            Env::Clear(vars) => vars.iter().cloned().collect(),
+        }
     }
 }

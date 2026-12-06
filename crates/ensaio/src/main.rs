@@ -1,6 +1,7 @@
 mod cli;
 mod description;
 mod run;
+mod vai;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -48,10 +49,14 @@ fn help(book: &Runbook, id: &str) {
 }
 
 fn main() -> Result<ExitCode> {
+    // `ens run` starts the vai daemon by re-launching this executable.
+    if let Some(code) = vai_daemon::run_if_daemon_mode() {
+        return Ok(code);
+    }
     let action = Cli::parse().command;
     let (path, fragment, overrides) = match &action {
         Action::List { document } => (document.as_str(), None, Params::new()),
-        Action::Help(t) | Action::Plan(t) | Action::Run { target: t, .. } => {
+        Action::Help(t) | Action::Plan(t) | Action::Run(t) => {
             let (path, fragment) = t
                 .target
                 .split_once('#')
@@ -79,13 +84,13 @@ fn main() -> Result<ExitCode> {
                 println!("{from} → {to}");
             }
         }
-        Action::Run { jobs, .. } => {
+        Action::Run(_) => {
             let dir = std::path::Path::new(path)
                 .canonicalize()?
                 .parent()
                 .unwrap()
                 .to_owned();
-            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir, jobs)? {
+            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir)? {
                 // The terminal can be gone after a hangup, so a failed write must not panic.
                 let _ = writeln!(io::stderr(), "interrupted by {signal}");
                 return Ok(ExitCode::from(128 + signal as u8));

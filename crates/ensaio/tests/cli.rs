@@ -3,15 +3,13 @@ use std::{
     path::Path,
     process::{Command, Output},
 };
-use tempfile::{TempDir, tempdir};
+use tempfile::TempDir;
+
+mod common;
+use common::{Daemon, fixture, text, wait_for};
+use vai_api::JobState;
 
 const PAPER: &str = include_str!("fixtures/paper/methods.md");
-
-fn fixture(doc: &str) -> TempDir {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("methods.md"), doc).unwrap();
-    dir
-}
 
 fn command(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ens"));
@@ -26,10 +24,6 @@ fn success(output: Output) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
-}
-
-fn run(dir: &TempDir, args: &[&str]) -> Output {
-    command(dir.path(), &["run"]).args(args).output().unwrap()
 }
 
 fn ens(dir: &TempDir, args: &[&str]) -> String {
@@ -96,41 +90,69 @@ fn help_rejects_an_unknown_heading() {
 
 #[test]
 fn execute_figure_then_whole_paper() {
+    let daemon = Daemon::start(2);
     let dir = fixture(PAPER);
-    success(run(
-        &dir,
-        &["methods.md#figure-2", "--set", "MIN_COVERAGE=0.90"],
-    ));
+    success(
+        daemon
+            .run(
+                dir.path(),
+                &["methods.md#figure-2", "--set", "MIN_COVERAGE=0.90"],
+            )
+            .output()
+            .unwrap(),
+    );
     assert_eq!(
         fs::read_to_string(dir.path().join("figure-2.csv")).unwrap(),
         "0.90\n".repeat(3)
     );
     assert!(!dir.path().join("diagnostics.txt").exists());
     assert!(!dir.path().join("table-1.csv").exists());
-    success(run(&dir, &["methods.md"]));
+    success(daemon.run(dir.path(), &["methods.md"]).output().unwrap());
     assert!(dir.path().join("diagnostics.txt").exists());
     assert!(dir.path().join("table-1.csv").exists());
 }
 
 #[test]
 fn failed_prerequisite_skips_consumers() {
+    let daemon = Daemon::start(2);
     let dir = fixture(&PAPER.replace("  cp data/", "  test \"$site\" != central\n  cp data/"));
-    let out = run(&dir, &["methods.md#main-results"]);
+    let out = daemon
+        .run(dir.path(), &["methods.md#main-results"])
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     assert!(!dir.path().join("figure-2.csv").exists());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("skipped figure-2"));
+    assert!(text(&out.stderr).contains("skipped figure-2"));
 }
 
-fn wait_for(path: &Path) {
-    let start = std::time::Instant::now();
-    while !path.exists() {
-        assert!(
-            start.elapsed().as_secs() < 10,
-            "timed out waiting for {}",
-            path.display()
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+#[test]
+fn run_prints_each_job_output() {
+    let daemon = Daemon::start(1);
+    let dir = fixture("# Figure\n\n```sh\necho 0.80\n```\n\n```sh\necho done\n```\n");
+    let out = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    assert_eq!(success(out), "0.80\ndone\n");
+}
+
+#[test]
+fn fences_run_in_order_in_fresh_shells() {
+    // The `sh` fence exports a variable that the `bash` fence must not see. Bash runs with
+    // `pipefail`, so its `false | true` fails the job.
+    let daemon = Daemon::start(1);
+    let dir = fixture(
+        "# Script\n\n```sh\nexport ENSAIO_TEST_PRIVATE=1\necho first > order\nfalse | true\n```\n\n\
+         ```bash\ntest -z \"${ENSAIO_TEST_PRIVATE:-}\"\ngrep first order\necho second >> order\n\
+         false | true\necho unreachable\n```\n",
+    );
+    let out = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "first\n");
+    assert_eq!(
+        text(&out.stderr),
+        "script: vai job 1\n\
+         fence at line 9 failed\n\
+         job script: shell exited with exit status: 1\n\
+         Error: 1 job(s) failed\n"
+    );
 }
 
 #[test]
@@ -139,10 +161,11 @@ fn interrupt_kills_descendants() {
         sys::signal::{Signal, kill},
         unistd::Pid,
     };
+    let daemon = Daemon::start(1);
     let dir = fixture(
         "# A\n```sh\n(trap '' TERM; touch ready; while test ! -e release; do sleep 0.02; done; touch survived) &\nwait\n```",
     );
-    let mut child = command(dir.path(), &["run", "methods.md"]).spawn().unwrap();
+    let mut child = daemon.run(dir.path(), &["methods.md"]).spawn().unwrap();
     wait_for(&dir.path().join("ready"));
     kill(Pid::from_raw(child.id() as i32), Signal::SIGINT).unwrap();
     assert!(!child.wait().unwrap().success());
@@ -153,8 +176,9 @@ fn interrupt_kills_descendants() {
 
 use std::process::{Child, Stdio};
 
-fn parallel(dir: &TempDir, target: &str) -> Child {
-    command(dir.path(), &["run", target, "--jobs", "2"])
+fn spawn(daemon: &Daemon, dir: &TempDir, target: &str) -> Child {
+    daemon
+        .run(dir.path(), &[target])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -165,54 +189,58 @@ fn parallel(dir: &TempDir, target: &str) -> Child {
 const GATE: &str = "i=0; while test ! -f release; do i=$((i+1)); test $i -lt 500; sleep 0.02; done";
 
 #[test]
-fn bounded_jobs_overlap_and_capture_both_streams() {
+fn the_daemon_budget_bounds_jobs_and_output_stays_whole() {
     // Each job registers itself, then records how many jobs are registered,
     // itself included. Registering before counting means a bound violation
     // is always seen by at least one job.
     let jobs = ["one", "two", "three", "four"].map(|id| {
         format!(
-            "# {id}\n```sh\ntouch running-{id}\nset -- running-*\necho $# > seen-{id}\ntouch {id}\n{GATE}\necho {id}-out\necho {id}-err >&2\nrm running-{id}\n```\n"
+            "# {id}\n```sh\ntouch running-{id}\nset -- running-*\necho $# > seen-{id}\ntouch {id}\n{GATE}\necho {id}-out\necho {id}-err >&2\necho {id}-more\nrm running-{id}\n```\n"
         )
     });
+    let daemon = Daemon::start(2);
     let dir = fixture(&jobs.join("\n"));
-    let child = parallel(&dir, "methods.md");
-    for id in ["one", "two"] {
-        wait_for(&dir.path().join(id));
-    }
-    for id in ["three", "four"] {
-        assert!(!dir.path().join(id).exists());
-    }
+    let child = spawn(&daemon, &dir, "methods.md");
+    let started = || {
+        ["one", "two", "three", "four"]
+            .iter()
+            .filter(|id| dir.path().join(id).exists())
+            .count()
+    };
+    common::wait_until(|| started() == 2);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(started(), 2);
     fs::write(dir.path().join("release"), "").unwrap();
-    let stdout = success(child.wait_with_output().unwrap());
+    let out = child.wait_with_output().unwrap();
+    let stderr = text(&out.stderr).to_owned();
+    let stdout = success(out);
     for id in ["one", "two", "three", "four"] {
         let seen = fs::read_to_string(dir.path().join(format!("seen-{id}"))).unwrap();
         assert!(
             seen.trim().parse::<usize>().unwrap() <= 2,
             "{id} saw {seen}"
         );
-        let log = fs::read_to_string(dir.path().join(format!(".ensaio/{id}.log"))).unwrap();
-        assert_eq!(log, format!("{id}-out\n{id}-err\n"));
-        for line in log.lines() {
-            assert!(stdout.lines().any(|s| s == format!("[{id}] {line}")));
-        }
+        assert!(
+            stdout.contains(&format!("{id}-out\n{id}-more\n")),
+            "{stdout}"
+        );
+        assert!(stderr.contains(&format!("{id}-err\n")), "{stderr}");
     }
 }
 
 #[test]
-fn ordinary_failure_drains_active_jobs_and_skips_pending() {
+fn a_failure_lets_submitted_jobs_finish_and_skips_dependents() {
+    let daemon = Daemon::start(2);
     let dir = fixture(&format!(
-        "# Bad\n```sh\ni=0; while test ! -f active; do i=$((i+1)); test $i -lt 500; sleep 0.02; done\nexit 7\n```\n\n# Busy\n```sh\ntouch active\n{GATE}\ntouch finished\n```\n\n# Pending\n```sh\ntouch forbidden\n```"
+        "# Bad\n```sh\ni=0; while test ! -f active; do i=$((i+1)); test $i -lt 500; sleep 0.02; done\nexit 7\n```\n\n# Busy\n```sh\ntouch active\n{GATE}\ntouch finished\n```\n\n# After\n\nDepends on:\n\n- [Bad](#bad)\n\n```sh\ntouch forbidden\n```"
     ));
     let stderr = dir.path().join("stderr");
-    let mut child = command(dir.path(), &["run", "methods.md", "--jobs", "2"])
+    let mut child = daemon
+        .run(dir.path(), &["methods.md"])
         .stderr(fs::File::create(&stderr).unwrap())
         .spawn()
         .unwrap();
-    let start = std::time::Instant::now();
-    while !fs::read_to_string(&stderr).unwrap().contains("job bad:") {
-        assert!(start.elapsed().as_secs() < 8);
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    common::wait_until(|| fs::read_to_string(&stderr).unwrap().contains("job bad:"));
     assert!(child.try_wait().unwrap().is_none());
     fs::write(dir.path().join("release"), "").unwrap();
     assert!(!child.wait().unwrap().success());
@@ -221,7 +249,7 @@ fn ordinary_failure_drains_active_jobs_and_skips_pending() {
     assert!(
         fs::read_to_string(stderr)
             .unwrap()
-            .contains("skipped pending")
+            .contains("skipped after")
     );
 }
 
@@ -236,8 +264,9 @@ fn shared_fit_releases_both_consumers_only_after_success() {
             .replace("for site", &script)
             .replace("cat results/", "touch figure-start\ncat results/")
             .replace("wc -l results/", "touch table-start\nwc -l results/");
+        let daemon = Daemon::start(2);
         let dir = fixture(&doc);
-        let child = parallel(&dir, "methods.md#main-results");
+        let child = spawn(&daemon, &dir, "methods.md#main-results");
         wait_for(&dir.path().join("ready"));
         for name in ["figure-start", "table-start"] {
             assert!(!dir.path().join(name).exists());
@@ -253,28 +282,44 @@ fn shared_fit_releases_both_consumers_only_after_success() {
             assert_eq!(dir.path().join(name).exists(), !fail);
         }
         if fail {
-            let stderr = String::from_utf8_lossy(&out.stderr);
+            let stderr = text(&out.stderr);
             assert!(stderr.contains("skipped figure-2") && stderr.contains("skipped table-1"));
         }
     }
 }
 
 #[test]
-fn interrupt_stops_active_jobs_and_skips_pending() {
+fn interrupt_stops_active_jobs_and_cancels_queued_ones() {
     use nix::{
         sys::signal::{Signal, kill},
         unistd::Pid,
     };
     let jobs = ["one", "two", "three"]
         .map(|id| format!("# {id}\n```sh\ntouch {id}-started\n{GATE}\n```\n"));
+    let daemon = Daemon::start(2);
     let dir = fixture(&jobs.join("\n"));
-    let child = parallel(&dir, "methods.md");
-    for id in ["one", "two"] {
-        wait_for(&dir.path().join(format!("{id}-started")));
-    }
+    let child = spawn(&daemon, &dir, "methods.md");
+    let started = || {
+        ["one", "two", "three"]
+            .iter()
+            .filter(|id| dir.path().join(format!("{id}-started")).exists())
+            .count()
+    };
+    common::wait_until(|| started() == 2);
     kill(Pid::from_raw(child.id() as i32), Signal::SIGINT).unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(!out.status.success());
-    assert!(!dir.path().join("three-started").exists());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("skipped three"));
+    assert_eq!(out.status.code(), Some(130));
+    assert_eq!(started(), 2);
+    let stderr = text(&out.stderr);
+    for id in ["one", "two", "three"] {
+        assert!(stderr.contains(&format!("interrupted {id}\n")), "{stderr}");
+    }
+    assert_eq!(
+        daemon
+            .jobs()
+            .iter()
+            .map(|(_, state)| *state)
+            .collect::<Vec<_>>(),
+        [JobState::Cancelled; 3]
+    );
 }

@@ -1,9 +1,10 @@
+use crate::vai::Vai;
 use anyhow::{Result, bail};
 use ensaio_dag::{Job, Plan};
-use ensaio_exec::{Finished, Output, Runner, Signal, Status, Stdin};
+use ensaio_exec::{Finished, Runner, Signal, Status};
 use std::{
     fmt, fs,
-    io::{self, ErrorKind, IsTerminal, Write},
+    io::{self, ErrorKind, Write},
     num::NonZeroUsize,
     path::{Path, PathBuf},
 };
@@ -14,7 +15,7 @@ pub enum RunOutcome {
     Interrupted(Signal),
 }
 
-/// The `.ensaio` directory for logs and scratch files.
+/// The `.ensaio` directory for scratch files.
 fn private_dir(dir: &Path) -> Result<PathBuf> {
     let path = dir.join(".ensaio");
     match fs::create_dir(&path) {
@@ -28,8 +29,7 @@ fn private_dir(dir: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn run_job(launch: &dyn Fn() -> io::Result<Finished>) -> Result<Finished> {
-    let finished = launch()?;
+fn check(finished: Finished) -> Result<Finished> {
     match finished.status {
         Status::Exited(status) if !status.success() => bail!("shell exited with {status}"),
         Status::TimedOut => bail!("timed out"),
@@ -38,40 +38,24 @@ fn run_job(launch: &dyn Fn() -> io::Result<Finished>) -> Result<Finished> {
 }
 
 // The terminal can be gone after a hangup, so a failed write must not panic.
-fn report(message: impl fmt::Display) {
+pub fn report(message: impl fmt::Display) {
     let _ = writeln!(io::stderr(), "{message}");
 }
 
-pub fn run(plan: &Plan, dir: &Path, jobs: NonZeroUsize) -> Result<RunOutcome> {
+/// Run every job of `plan` through the vai daemon. Each job is submitted once its prerequisites
+/// have succeeded, and the daemon's CPU budget decides how many run at once. After a failure no
+/// further job is submitted.
+pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
     let state = private_dir(dir)?;
-    let runner = Runner::new().jobs(jobs).scratch(&state).forward_signals()?;
-    let parallel = jobs.get() > 1;
     let all: Vec<&Job> = plan.jobs().map(|(_, job)| job).collect();
     let (steps, edges) = plan.steps(dir);
-    let steps: Vec<_> = steps
-        .into_iter()
-        .zip(&all)
-        .map(|(step, job)| {
-            // Jobs have their own process groups. Reading from the terminal could stop them.
-            let step = if parallel || io::stdin().is_terminal() {
-                step.stdin(Stdin::Null)
-            } else {
-                step
-            };
-            if parallel {
-                step.output(Output::Log {
-                    path: state.join(format!("{}.log", job.id)),
-                    label: format!("[{}] ", job.id),
-                })
-            } else {
-                step
-            }
-        })
-        .collect();
+    let vai = Vai::from_env()?;
+    let jobs = NonZeroUsize::new(steps.len()).unwrap_or(NonZeroUsize::MIN);
+    let runner = Runner::new().jobs(jobs).forward_signals()?;
     let results = runner.run(
         &steps,
         &edges,
-        |_, launch| run_job(launch),
+        |i, _| check(vai.run(&steps[i], all[i].id.as_str(), &state, &runner)?),
         |i, result| match result {
             Ok(finished) if finished.status == Status::Interrupted => {
                 report(format_args!("interrupted {}", all[i].id))
@@ -88,11 +72,12 @@ pub fn run(plan: &Plan, dir: &Path, jobs: NonZeroUsize) -> Result<RunOutcome> {
             Some(Ok(_)) => (),
         }
     }
+    // A signal decides the exit status, even when cancelling a job failed.
+    if let Some(signal) = runner.interrupted() {
+        return Ok(RunOutcome::Interrupted(signal));
+    }
     if failures > 0 {
         bail!("{failures} job(s) failed");
     }
-    Ok(match runner.interrupted() {
-        Some(signal) => RunOutcome::Interrupted(signal),
-        None => RunOutcome::Completed,
-    })
+    Ok(RunOutcome::Completed)
 }

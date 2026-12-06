@@ -1,5 +1,4 @@
 use clap::{Args, Parser, Subcommand};
-use std::num::NonZeroUsize;
 
 #[derive(Parser)]
 #[command(
@@ -20,14 +19,8 @@ pub enum Action {
     Help(Target),
     /// Show the jobs and dependencies selected by a target.
     Plan(Target),
-    /// Execute the target and its prerequisites.
-    Run {
-        #[command(flatten)]
-        target: Target,
-        /// Maximum number of jobs running at once.
-        #[arg(long, default_value = "1")]
-        jobs: NonZeroUsize,
-    },
+    /// Execute the target and its prerequisites as jobs of the vai daemon.
+    Run(Target),
 }
 
 #[derive(Args)]

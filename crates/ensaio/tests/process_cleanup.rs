@@ -1,14 +1,13 @@
-use std::{fs, process::Command, thread, time::Duration};
+use std::{fs, thread, time::Duration};
+
+mod common;
+use common::{Daemon, fixture, text};
 
 #[test]
 fn failed_job_stops_background_writer() {
-    for jobs in ["1", "2"] {
-        let dir = tempfile::tempdir().unwrap();
-        let result = dir.path().join("result");
-        fs::write(&result, "original").unwrap();
-        fs::write(
-            dir.path().join("methods.md"),
-            r#"# A
+    let daemon = Daemon::start(1);
+    let dir = fixture(
+        r#"# A
 
 ```sh
 (
@@ -26,28 +25,21 @@ while test ! -e ready; do sleep 0.02; done
 exit 3
 ```
 "#,
-        )
-        .unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_ens"))
-            .args(["run", "methods.md", "--jobs", jobs])
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("shell exited with exit status: 3")
-        );
-        fs::write(dir.path().join("release"), "").unwrap();
-        thread::sleep(Duration::from_millis(100));
-        assert_eq!(fs::read_to_string(&result).unwrap(), "original");
-    }
+    );
+    let result = dir.path().join("result");
+    fs::write(&result, "original").unwrap();
+    let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    assert!(!output.status.success());
+    assert!(text(&output.stderr).contains("shell exited with exit status: 3"));
+    fs::write(dir.path().join("release"), "").unwrap();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(fs::read_to_string(&result).unwrap(), "original");
 }
 
 #[test]
-fn successful_job_stops_background_process_holding_log_pipe() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join("methods.md"),
+fn successful_job_stops_background_process() {
+    let daemon = Daemon::start(1);
+    let dir = fixture(
         r#"# A
 
 ```sh
@@ -56,21 +48,17 @@ echo finished
 (
     trap 'exit 0' TERM
     touch ready
-    sleep 4
+    sleep 1
     echo overwritten > result
 ) &
 while test ! -e ready; do sleep 0.02; done
 ```
 "#,
-    )
-    .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_ens"))
-        .args(["run", "methods.md", "--jobs", "2"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{:?}", output.stderr);
-    assert!(output.stdout.starts_with(b"[a] finished\n"));
+    );
+    let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "finished\n");
+    thread::sleep(Duration::from_millis(1500));
     assert_eq!(
         fs::read_to_string(dir.path().join("result")).unwrap(),
         "foreground\n"

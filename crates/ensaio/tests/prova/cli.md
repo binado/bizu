@@ -75,18 +75,6 @@ clean-observations → fit-the-model
 fit-the-model → figure
 ```
 
-## Run prints serial output
-
-```console
-$ ens run methods.md#figure
-```
-
-`stdout`:
-
-```text
-0.80
-```
-
 ## Unknown target
 
 ```console
@@ -118,49 +106,6 @@ Error: methods.md
 Caused by:
     unknown parameter NOPE
 ```
-
-# Fences run in order in fresh shells
-
-The `sh` fence exports a variable that the `bash` fence must not see. Bash runs with `pipefail`, so its `false | true` fails the job.
-
-```console
-$ ens run methods.md
-? 1
-```
-
-`stdout`:
-
-```text
-first
-```
-
-`stderr`:
-
-```text
-fence at line 9 failed
-job script: shell exited with exit status: 1
-Error: 1 job(s) failed
-```
-
-`methods.md`:
-
-````md
-# Script
-
-```sh
-export ENSAIO_TEST_PRIVATE=1
-echo first > order
-false | true
-```
-
-```bash
-test -z "${ENSAIO_TEST_PRIVATE:-}"
-grep first order
-echo second >> order
-false | true
-echo unreachable
-```
-````
 
 # An invalid unselected section prevents execution
 
