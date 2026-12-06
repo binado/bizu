@@ -4,12 +4,13 @@ Ensaio reproduces results by running shell commands from a Markdown methods docu
 
 ## Installation
 
-On Unix, install from the checkout with Rust 1.95 or later. `ens run` runs jobs through the [vai](https://github.com/binado/vai) daemon, so install `vai` too and keep it on `PATH`.
+On Unix, install from the checkout with Rust 1.95 or later.
 
 ```sh
 cargo install --locked --path crates/ensaio
-cargo install vai
 ```
+
+`ens run` runs jobs through the [vai](https://github.com/binado/vai) daemon. `ens` contains the daemon, so it needs no separate install. Install the `vai` CLI too if you want `vai ps`, `vai logs` and the other commands.
 
 ## Usage
 
@@ -32,8 +33,8 @@ A file target runs the whole document. A heading target runs its selected jobs a
 ## Features
 
 - Shell fences marked with `sh` or `bash` run by default. Pass `skip=true` (e.g. `sh skip=true`) to opt out. Each fence starts a fresh shell in the document directory. Ensaio enables `-eu` in both shells and `pipefail` in Bash.
-- `ens run` submits each job to the vai daemon, starting the daemon if it is not running. A job is submitted once its prerequisites have succeeded, labelled with its heading, and the daemon's CPU budget decides how many run at once, shared with every other vai job. Each job reserves one CPU, so vai sets `OMP_NUM_THREADS` and the other thread variables to 1. Raise the budget with `vai daemon --cpus N`.
-- Ensaio prints `<heading>: vai job N` when it submits a job, and the job's stdout and stderr, whole, when it ends. `vai logs N --follow` shows a job while it runs, and `vai show N` records where it came from.
+- `ens run` submits each job to the vai daemon. If none is running, `ens` starts one from its own executable, which keeps running after `ens` exits and is shared with every other vai client. A job is submitted once its prerequisites have succeeded, labelled with its heading, and the daemon's CPU budget decides how many run at once, shared with every other vai job. Each job reserves one CPU, so vai sets `OMP_NUM_THREADS` and the other thread variables to 1. Raise the budget with `vai daemon --cpus N`.
+- Ensaio prints `<heading>: vai job N` when it submits a job, and the job's stdout and stderr, whole, when it ends. With the `vai` CLI installed, `vai logs N --follow` shows a job while it runs, and `vai show N` records where it came from.
 - After a job fails, Ensaio submits no further jobs. Jobs already submitted run to the end.
 - Fences receive EOF on stdin.
 - If a fence starts work in the background, use `wait` in that fence. Ensaio stops remaining processes in the job’s process group when the job ends.

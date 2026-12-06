@@ -28,10 +28,11 @@ pub struct Vai {
 }
 
 impl Vai {
-    /// The daemon of the current user, started on the first request if none runs.
+    /// The daemon of the current user. If none runs, the first request starts one from this
+    /// executable.
     pub fn from_env() -> Result<Self> {
         Ok(Self {
-            client: Client::from_env()?,
+            client: Client::from_env()?.with_current_exe(),
         })
     }
 
@@ -71,7 +72,7 @@ impl Vai {
         }
         let id = runtime
             .block_on(self.client.submit(Argv::new(words)?, options))
-            .context("submitting to vai (is `vai` on PATH?)")?;
+            .context("submitting to vai")?;
         report(format_args!("{label}: vai job {id}"));
         let (record, cancelled) = match self.wait(&runtime, id, runner)? {
             Wait::Ended(record) => (record, false),

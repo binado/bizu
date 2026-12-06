@@ -17,12 +17,12 @@ nix.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 vai-api.workspace = true
+vai-daemon.workspace = true
 
 [dev-dependencies]
 nix = { workspace = true, features = ["term"] }
 datatest-stable.workspace = true
 prova.workspace = true
-vai-daemon.workspace = true
 
 [[test]]
 name = "prova"

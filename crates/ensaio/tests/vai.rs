@@ -92,3 +92,30 @@ fn a_termination_signal_cancels_the_job() {
     assert!(stderr.contains("interrupted slow"), "{stderr}");
     assert_eq!(daemon.jobs(), [("slow".to_owned(), JobState::Cancelled)]);
 }
+
+#[test]
+fn ens_starts_the_daemon_from_its_own_executable() {
+    // Short, so the socket path fits in `sun_path`.
+    let state = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let dir = fixture("# A\n\n```sh\necho \"${VAI_DAEMON_MODE:-unset}\"\n```\n");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ens"))
+        .current_dir(dir.path())
+        .env("XDG_STATE_HOME", state.path())
+        // Nothing to find on PATH: the daemon must come from `ens` itself.
+        .env("PATH", "/usr/bin:/bin")
+        .args(["run", "methods.md"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "unset\n");
+    let client = vai_api::Client::new(vai_api::Paths::new(state.path().join("vai")));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    assert!(
+        runtime
+            .block_on(client.stop_daemon(true, Duration::from_secs(10)))
+            .unwrap()
+    );
+}

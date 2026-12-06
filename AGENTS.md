@@ -20,7 +20,7 @@ MDTEST_UPDATE=1 cargo test --locked -p ensaio --test prova               # rewri
 cargo run -p ensaio --bin ens -- plan 'crates/ensaio/tests/fixtures/paper/methods.md#figure-2'
 ```
 
-`ens run` submits jobs to the vai daemon (`vai` must be on `PATH`) and writes outputs and `.ensaio/` into the document's directory. Its tests serve a daemon in-process from `vai-daemon` (see `crates/ensaio/tests/common`). To try it on the example paper, first copy `methods.md` to a temporary directory.
+`ens run` submits jobs to the vai daemon, which `ens` starts by re-launching itself (`vai_daemon::run_if_daemon_mode` at the top of `main`), and writes outputs and `.ensaio/` into the document's directory. Its tests serve a daemon in-process from `vai-daemon` (see `crates/ensaio/tests/common`). To try it on the example paper, first copy `methods.md` to a temporary directory.
 
 ## Guidelines
 

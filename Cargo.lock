@@ -789,9 +789,9 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "vai-api"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2de46fe439c5bc01889cb96f149c50ba04725282bd1c649b84b7c9aa17440d5"
+checksum = "b2357df1a9b4e94268a281322ed285f1abd604e4bbf94fd6f9016afde8cf66ab"
 dependencies = [
  "etcetera",
  "serde",
@@ -802,9 +802,9 @@ dependencies = [
 
 [[package]]
 name = "vai-daemon"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37be72c115a8d03aaa3f08b4f9703d570be1c4ef97b3705e63d3f1641e8a6db9"
+checksum = "b501020d668013d94a2bbb0e689fd4467d94a8b54077b59dc391a93281646300"
 dependencies = [
  "nix 0.32.0",
  "num_cpus",

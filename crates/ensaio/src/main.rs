@@ -49,6 +49,10 @@ fn help(book: &Runbook, id: &str) {
 }
 
 fn main() -> Result<ExitCode> {
+    // `ens run` starts the vai daemon by re-launching this executable.
+    if let Some(code) = vai_daemon::run_if_daemon_mode() {
+        return Ok(code);
+    }
     let action = Cli::parse().command;
     let (path, fragment, overrides) = match &action {
         Action::List { document } => (document.as_str(), None, Params::new()),
