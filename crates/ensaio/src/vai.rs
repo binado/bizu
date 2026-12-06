@@ -9,7 +9,7 @@ use nix::{
 };
 use std::{
     fs::File,
-    io,
+    io::{self, Write},
     os::unix::process::ExitStatusExt,
     path::Path,
     process::ExitStatus,
@@ -93,7 +93,7 @@ impl Vai {
             // The terminal may not be reading, so skip the output rather than block on it.
             return Ok(interrupted());
         }
-        self.write_output(id, runner)?;
+        self.write_output(id, runner);
         if runner.interrupted().is_some() {
             return Ok(interrupted());
         }
@@ -130,16 +130,15 @@ impl Vai {
     /// Copy the job's stdout and stderr logs, whole, so the output of jobs never mixes. A
     /// termination signal stops the wait, since a reader that has stopped reading can block the
     /// copy forever.
-    fn write_output(&self, id: JobId, runner: &Runner) -> Result<()> {
+    /// A log that cannot be read is reported, but the job's status stands.
+    fn write_output(&self, id: JobId, runner: &Runner) {
         let paths = self.client.paths();
-        let (mut stdout, mut stderr) =
-            (File::open(paths.stdout(id))?, File::open(paths.stderr(id))?);
+        let (stdout, stderr) = (paths.stdout(id), paths.stderr(id));
         let (done, copied) = mpsc::channel();
         // Not joined: the process exits without it if a signal arrives first.
         thread::spawn(move || {
-            // The terminal can be gone after a hangup, so a failed write is not an error.
-            let _ = io::copy(&mut stdout, &mut io::stdout().lock());
-            let _ = io::copy(&mut stderr, &mut io::stderr().lock());
+            copy(&stdout, &mut io::stdout().lock());
+            copy(&stderr, &mut io::stderr().lock());
             let _ = done.send(());
         });
         while let Err(RecvTimeoutError::Timeout) = copied.recv_timeout(POLL) {
@@ -147,7 +146,16 @@ impl Vai {
                 break;
             }
         }
-        Ok(())
+    }
+}
+
+fn copy(log: &Path, out: &mut dyn Write) {
+    match File::open(log) {
+        // The terminal can be gone after a hangup, so a failed write is not an error.
+        Ok(mut file) => {
+            let _ = io::copy(&mut file, out);
+        }
+        Err(e) => report(format_args!("cannot read {}: {e}", log.display())),
     }
 }
 

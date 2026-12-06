@@ -72,11 +72,12 @@ pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
             Some(Ok(_)) => (),
         }
     }
+    // A signal decides the exit status, even when cancelling a job failed.
+    if let Some(signal) = runner.interrupted() {
+        return Ok(RunOutcome::Interrupted(signal));
+    }
     if failures > 0 {
         bail!("{failures} job(s) failed");
     }
-    Ok(match runner.interrupted() {
-        Some(signal) => RunOutcome::Interrupted(signal),
-        None => RunOutcome::Completed,
-    })
+    Ok(RunOutcome::Completed)
 }
