@@ -86,6 +86,10 @@ pub enum ErrorKind {
     ExpectedHeadingLink,
     #[error("unknown heading #{0}")]
     UnknownHeading(HeadingId),
+    #[error("unknown root heading #{0}")]
+    UnknownRoot(HeadingId),
+    #[error("dependency on #{0} outside the root heading")]
+    OutsideRoot(HeadingId),
     #[error("heading #{0} is not selectable")]
     NotSelectable(HeadingId),
     #[error("dependency cycle through #{0}")]

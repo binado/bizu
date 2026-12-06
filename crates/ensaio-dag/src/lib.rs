@@ -9,12 +9,16 @@ pub use plan::{Job, JobIndex, Plan, plan};
 pub use runbook::{Block, Line, Params, Runbook, Section, Shell};
 
 use ensaio_core::{
-    Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern, Span,
+    Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern,
+    SectionId, Span,
 };
 use ensaio_exec::Interpreter;
 use runbook::Dependency;
 use serde::Deserialize;
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
 
 /// Labels kept for later versions of the grammar.
 const RESERVED: [&str; 2] = ["For each:", "Produces:"];
@@ -55,6 +59,7 @@ struct Settings {
     cpus: Option<NonZeroU32>,
     #[serde(default)]
     requires: Vec<String>,
+    root: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +82,7 @@ struct Metadata {
     interpreters: BTreeMap<String, Interpreter>,
     cpus: NonZeroU32,
     requires: Vec<String>,
+    root: Option<HeadingId>,
 }
 
 fn fence_option(error: AttrError) -> ErrorKind {
@@ -147,6 +153,7 @@ fn metadata(frontmatter: Option<&Frontmatter>) -> Result<Metadata, Error> {
         interpreters,
         cpus: settings.cpus.unwrap_or(NonZeroU32::MIN),
         requires: settings.requires,
+        root: settings.root.map(HeadingId::new),
     })
 }
 
@@ -218,8 +225,30 @@ fn items<T>(
         .collect()
 }
 
-/// Read top-level method sections. Fences in languages without an interpreter, and `skip=true`
-/// fences, are documentation.
+/// Whether each section is under `root`, or every section when there is no root. Sections come
+/// after their parents.
+fn scope(doc: &Document, root: Option<&HeadingId>) -> Result<BTreeMap<SectionId, bool>, Error> {
+    let mut scope = BTreeMap::new();
+    for (id, section) in doc.sections() {
+        let inside = match root {
+            None => true,
+            Some(root) => {
+                section.heading().is_some_and(|h| h.id() == root)
+                    || section.parent().is_some_and(|p| scope[&p])
+            }
+        };
+        scope.insert(id, inside);
+    }
+    match root {
+        Some(root) if !scope.values().any(|&inside| inside) => {
+            Err(Line(1).error(ErrorKind::UnknownRoot(root.clone())))
+        }
+        _ => Ok(scope),
+    }
+}
+
+/// Read top-level method sections. Fences in languages without an interpreter, `skip=true`
+/// fences, and everything outside the `root` heading are documentation.
 pub fn parse(text: &str) -> Result<Runbook, Error> {
     let doc = Document::parse(text);
     let line = |span: Span| Line(doc.line(span.start()));
@@ -228,7 +257,9 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         interpreters,
         cpus: default_cpus,
         requires,
+        root,
     } = metadata(doc.frontmatter())?;
+    let scope = scope(&doc, root.as_ref())?;
 
     let run = |interpreter: Interpreter| {
         move |fence: &Fence| -> Result<Decl, Fault> {
@@ -263,7 +294,11 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
 
     // A label line inside a longer paragraph is a mistake, not prose.
     let mut faults: Vec<Fault> = vec![];
-    for node in doc.sections().flat_map(|(_, s)| s.nodes()) {
+    for node in doc
+        .sections()
+        .filter(|(id, _)| scope[id])
+        .flat_map(|(_, s)| s.nodes())
+    {
         let Node::Paragraph(paragraph) = node else {
             continue;
         };
@@ -290,13 +325,22 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         sections: vec![],
     };
     let mut index = BTreeMap::new();
+    // The walk matches a section's own nodes right after entering it, before any subsection.
+    let mut current = None;
     for event in doc.walk(&grammar) {
+        let inside = current.is_some_and(|id| scope[&id]);
         let (section, span, decl) = match event {
             Err(fault) => {
-                faults.push(fault);
+                if inside {
+                    faults.push(fault);
+                }
                 continue;
             }
             Ok(Event::Enter(id)) => {
+                current = Some(id);
+                if !scope[&id] {
+                    continue;
+                }
                 let section = doc.section(id);
                 if let Some(heading) = section.heading() {
                     index.insert(id, book.sections.len());
@@ -316,6 +360,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                 continue;
             }
             Ok(Event::Exit(_)) => continue,
+            Ok(Event::Match { .. }) if !inside => continue,
             Ok(Event::Match {
                 section,
                 span,
@@ -344,8 +389,18 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
     }
     // Report the first fault in the document, as a single pass would.
     faults.sort_by_key(|fault| fault.span.start());
-    match faults.into_iter().next() {
-        Some(fault) => Err(line(fault.span).error(fault.kind)),
-        None => Ok(book),
+    if let Some(fault) = faults.into_iter().next() {
+        return Err(line(fault.span).error(fault.kind));
     }
+    let outside: BTreeSet<&HeadingId> = doc
+        .sections()
+        .filter(|(id, _)| !scope[id])
+        .filter_map(|(_, s)| Some(s.heading()?.id()))
+        .collect();
+    for dep in book.sections.iter().flat_map(|s| &s.dependencies) {
+        if outside.contains(&dep.target) {
+            return Err(dep.line.error(ErrorKind::OutsideRoot(dep.target.clone())));
+        }
+    }
+    Ok(book)
 }

@@ -57,6 +57,7 @@ ensaio:
     julia: { argv: [julia, --project], ext: jl }
   cpus: 2
   requires: [uv, julia]
+  root: tasks
 ---
 ```
 
@@ -64,6 +65,7 @@ ensaio:
 - `interpreters` maps a fence language to the command that runs it. Ensaio writes the fence to a file and runs `<argv…> FILE`, in the document directory with the parameters set. Use the mapping form with `ext` for tools that need a file extension, such as `uv run` with inline script metadata (`{ argv: [uv, run], ext: py }`). Key by the fence language, so editors still highlight it. `sh` and `bash` cannot be redefined.
 - `cpus` is how many CPUs each job reserves in vai, 1 by default. A fence can ask for more with `cpus=N` (e.g. `python cpus=8`), and a job reserves the most that any of its fences asks for.
 - `requires` lists commands that must be on `PATH` before `ens run` submits anything. A parameter named `PATH` changes where Ensaio looks. A name with a slash is a path from the document directory.
+- `root` names a heading, by its fragment, whose subtree holds the tasks. Everything outside it is plain Markdown: its fences never run and its labels are prose, which lets a README keep install snippets next to a `# Tasks` section. `ens list` and file targets cover only the root and its subsections, and a `Depends on:` link out of the root is an error.
 
 ## Document syntax
 
