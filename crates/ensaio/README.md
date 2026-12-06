@@ -4,7 +4,7 @@ The `ens` command-line tool. It reproduces results by running shell commands fro
 
 ## Installation
 
-On Unix, install from the checkout with Rust 1.89 or later.
+On Unix, install from the checkout with Rust 1.95 or later.
 
 ```sh
 cargo install --locked --path crates/ensaio

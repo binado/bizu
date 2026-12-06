@@ -5,7 +5,7 @@ resolver = "3"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.95"
 
 [workspace.dependencies]
 anyhow = "1"
@@ -25,3 +25,6 @@ signal-hook = "0.3"
 similar = "3.2.1"
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1.47", default-features = false, features = ["rt"] }
+vai-api = "0.3"
+vai-daemon = "0.3"

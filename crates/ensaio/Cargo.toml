@@ -13,12 +13,15 @@ anyhow.workspace = true
 clap.workspace = true
 ensaio-dag.workspace = true
 ensaio-exec.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+vai-api.workspace = true
 
 [dev-dependencies]
 datatest-stable.workspace = true
 nix = { workspace = true, features = ["term"] }
 prova.workspace = true
-tempfile.workspace = true
+vai-daemon.workspace = true
 
 [[test]]
 name = "prova"

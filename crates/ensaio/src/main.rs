@@ -1,12 +1,13 @@
 mod cli;
 mod description;
 mod run;
+mod vai;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{Action, Cli};
 use ensaio_dag::{Params, Plan, Runbook, parse, plan};
-use run::RunOutcome;
+use run::{RunOutcome, Scheduler};
 use std::{
     fs,
     io::{self, Write},
@@ -79,13 +80,18 @@ fn main() -> Result<ExitCode> {
                 println!("{from} → {to}");
             }
         }
-        Action::Run { jobs, .. } => {
+        Action::Run { jobs, vai, .. } => {
+            let scheduler = if vai {
+                Scheduler::Vai
+            } else {
+                Scheduler::Local(jobs)
+            };
             let dir = std::path::Path::new(path)
                 .canonicalize()?
                 .parent()
                 .unwrap()
                 .to_owned();
-            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir, jobs)? {
+            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir, scheduler)? {
                 // The terminal can be gone after a hangup, so a failed write must not panic.
                 let _ = writeln!(io::stderr(), "interrupted by {signal}");
                 return Ok(ExitCode::from(128 + signal as u8));

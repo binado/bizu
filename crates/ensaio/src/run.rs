@@ -1,6 +1,7 @@
+use crate::vai::Vai;
 use anyhow::{Result, bail};
 use ensaio_dag::{Job, Plan};
-use ensaio_exec::{Finished, Output, Runner, Signal, Status, Stdin};
+use ensaio_exec::{Finished, Output, Runner, Signal, Status, Stdin, Step};
 use std::{
     fmt, fs,
     io::{self, ErrorKind, IsTerminal, Write},
@@ -28,8 +29,7 @@ fn private_dir(dir: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn run_job(launch: &dyn Fn() -> io::Result<Finished>) -> Result<Finished> {
-    let finished = launch()?;
+fn check(finished: Finished) -> Result<Finished> {
     match finished.status {
         Status::Exited(status) if !status.success() => bail!("shell exited with {status}"),
         Status::TimedOut => bail!("timed out"),
@@ -38,48 +38,75 @@ fn run_job(launch: &dyn Fn() -> io::Result<Finished>) -> Result<Finished> {
 }
 
 // The terminal can be gone after a hangup, so a failed write must not panic.
-fn report(message: impl fmt::Display) {
+pub fn report(message: impl fmt::Display) {
     let _ = writeln!(io::stderr(), "{message}");
 }
 
-pub fn run(plan: &Plan, dir: &Path, jobs: NonZeroUsize) -> Result<RunOutcome> {
+/// Where jobs run.
+pub enum Scheduler {
+    /// Here, at most this many at once.
+    Local(NonZeroUsize),
+    /// As jobs of the vai daemon, every ready job submitted at once.
+    Vai,
+}
+
+pub fn run(plan: &Plan, dir: &Path, scheduler: Scheduler) -> Result<RunOutcome> {
     let state = private_dir(dir)?;
-    let runner = Runner::new().jobs(jobs).scratch(&state).forward_signals()?;
-    let parallel = jobs.get() > 1;
     let all: Vec<&Job> = plan.jobs().map(|(_, job)| job).collect();
     let (steps, edges) = plan.steps(dir);
-    let steps: Vec<_> = steps
-        .into_iter()
-        .zip(&all)
-        .map(|(step, job)| {
-            // Jobs have their own process groups. Reading from the terminal could stop them.
-            let step = if parallel || io::stdin().is_terminal() {
-                step.stdin(Stdin::Null)
-            } else {
-                step
-            };
-            if parallel {
-                step.output(Output::Log {
-                    path: state.join(format!("{}.log", job.id)),
-                    label: format!("[{}] ", job.id),
+    match scheduler {
+        Scheduler::Local(jobs) => {
+            let runner = Runner::new().jobs(jobs).scratch(&state).forward_signals()?;
+            let parallel = jobs.get() > 1;
+            let steps: Vec<_> = steps
+                .into_iter()
+                .zip(&all)
+                .map(|(step, job)| {
+                    // Jobs have their own process groups. Reading from the terminal could stop them.
+                    let step = if parallel || io::stdin().is_terminal() {
+                        step.stdin(Stdin::Null)
+                    } else {
+                        step
+                    };
+                    if parallel {
+                        step.output(Output::Log {
+                            path: state.join(format!("{}.log", job.id)),
+                            label: format!("[{}] ", job.id),
+                        })
+                    } else {
+                        step
+                    }
                 })
-            } else {
-                step
-            }
-        })
-        .collect();
-    let results = runner.run(
-        &steps,
-        &edges,
-        |_, launch| run_job(launch),
-        |i, result| match result {
-            Ok(finished) if finished.status == Status::Interrupted => {
-                report(format_args!("interrupted {}", all[i].id))
-            }
-            Ok(_) => (),
-            Err(e) => report(format_args!("job {}: {e:#}", all[i].id)),
-        },
-    );
+                .collect();
+            drive(&runner, &steps, &edges, &all, |_, launch| check(launch()?))
+        }
+        Scheduler::Vai => {
+            let vai = Vai::from_env()?;
+            // The daemon's CPU budget decides how many jobs run at once.
+            let jobs = NonZeroUsize::new(steps.len()).unwrap_or(NonZeroUsize::MIN);
+            let runner = Runner::new().jobs(jobs).forward_signals()?;
+            drive(&runner, &steps, &edges, &all, |i, _| {
+                check(vai.run(&steps[i], all[i].id.as_str(), &state, &runner)?)
+            })
+        }
+    }
+}
+
+/// Run `steps` through `around`, report how each ended and fail if any job failed.
+fn drive(
+    runner: &Runner,
+    steps: &[Step],
+    edges: &[(usize, usize)],
+    all: &[&Job],
+    around: impl Fn(usize, &dyn Fn() -> io::Result<Finished>) -> Result<Finished> + Sync,
+) -> Result<RunOutcome> {
+    let results = runner.run(steps, edges, around, |i, result| match result {
+        Ok(finished) if finished.status == Status::Interrupted => {
+            report(format_args!("interrupted {}", all[i].id))
+        }
+        Ok(_) => (),
+        Err(e) => report(format_args!("job {}: {e:#}", all[i].id)),
+    });
     let mut failures = 0;
     for (job, result) in all.iter().zip(&results) {
         match result {

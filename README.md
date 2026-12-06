@@ -4,7 +4,7 @@ Ensaio reproduces results by running shell commands from a Markdown methods docu
 
 ## Installation
 
-On Unix, install from the checkout with Rust 1.89 or later.
+On Unix, install from the checkout with Rust 1.95 or later.
 
 ```sh
 cargo install --locked --path crates/ensaio
@@ -39,6 +39,7 @@ A file target runs the whole document. A heading target runs its selected jobs a
 - On `SIGINT`, `SIGTERM`, or `SIGHUP`, Ensaio stops running jobs and exits with 128 plus the signal number. Hangups stay ignored under `nohup`.
 - Declare string defaults under `ensaio.params` in YAML frontmatter. A value is a string unless YAML reads it as a number, as `true` or `false`, or as null. Quote such values, including ones with leading zeros or underscores such as `0755` and `1_000`. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
 - Set `--jobs N` to run independent sections concurrently. With multiple workers, Ensaio labels output lines and writes one log per job under `.ensaio/`.
+- Pass `--vai` to run each job through the [vai](https://github.com/binado/vai) daemon instead, which starts if it is not running (`vai` must be on `PATH`). Ensaio submits every job whose prerequisites have succeeded, labelled with its heading, and the daemon's CPU budget decides how many run at once, alongside other vai jobs. Each job reserves one CPU, so vai sets `OMP_NUM_THREADS` and the other thread variables to 1. Fences receive EOF on stdin. Ensaio prints each job's vai id when it submits it, and the job's stdout and stderr when it ends, so `vai logs ID --follow` shows a job while it runs. A termination signal cancels the running jobs. `--vai` and `--jobs` cannot be combined.
 
 ## Document syntax
 

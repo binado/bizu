@@ -27,6 +27,9 @@ pub enum Action {
         /// Maximum number of jobs running at once.
         #[arg(long, default_value = "1")]
         jobs: NonZeroUsize,
+        /// Submit jobs to the vai daemon, whose CPU budget decides how many run at once.
+        #[arg(long, conflicts_with = "jobs")]
+        vai: bool,
     },
 }
 

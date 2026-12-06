@@ -16,7 +16,7 @@ use std::{
     ffi::OsString,
     fs, io,
     num::NonZeroUsize,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, ExitStatus},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -97,6 +97,49 @@ fn driver(commands: &[Vec<OsString>], names: &[&str]) -> (String, Vec<OsString>)
     (script, args)
 }
 
+impl Step {
+    /// The program and arguments that run every command in order, with scripts written to
+    /// files below `scripts`. The files must outlive the command.
+    pub fn argv(&self, scripts: &Path) -> io::Result<(OsString, Vec<OsString>)> {
+        if let [Cmd::Argv(argv)] = self.commands.as_slice() {
+            let (program, args) = argv
+                .split_first()
+                .ok_or_else(|| io::Error::other("empty argv"))?;
+            return Ok((program.clone(), args.to_vec()));
+        }
+        let mut lines = vec![];
+        let mut names = vec![];
+        for (i, command) in self.commands.iter().enumerate() {
+            match command {
+                Cmd::Argv(argv) => {
+                    lines.push(argv.clone());
+                    names.push(format!("command {}", i + 1));
+                }
+                Cmd::Script {
+                    interpreter,
+                    body,
+                    name,
+                } => {
+                    let mut file = scripts.join(format!("script-{i}"));
+                    if let Some(extension) = interpreter.file_extension() {
+                        file.set_extension(extension);
+                    }
+                    fs::write(&file, body)?;
+                    let mut words = interpreter.argv().to_vec();
+                    words.push(file.into_os_string());
+                    lines.push(words);
+                    names.push(name.clone());
+                }
+            }
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (script, args) = driver(&lines, &names);
+        let mut argv: Vec<OsString> = vec!["-c".into(), script.into(), "ensaio".into()];
+        argv.extend(args);
+        Ok(("/bin/sh".into(), argv))
+    }
+}
+
 impl Runner {
     pub fn new() -> Self {
         Self::default()
@@ -131,48 +174,9 @@ impl Runner {
             Some(dir) => tempfile::Builder::new().prefix("step-").tempdir_in(dir)?,
             None => tempfile::Builder::new().prefix("ensaio-").tempdir()?,
         };
-        let mut cmd = match step.commands.as_slice() {
-            [Cmd::Argv(argv)] => {
-                let (program, args) = argv
-                    .split_first()
-                    .ok_or_else(|| io::Error::other("empty argv"))?;
-                let mut cmd = Command::new(program);
-                cmd.args(args);
-                cmd
-            }
-            commands => {
-                let mut lines = vec![];
-                let mut names = vec![];
-                for (i, command) in commands.iter().enumerate() {
-                    match command {
-                        Cmd::Argv(argv) => {
-                            lines.push(argv.clone());
-                            names.push(format!("command {}", i + 1));
-                        }
-                        Cmd::Script {
-                            interpreter,
-                            body,
-                            name,
-                        } => {
-                            let mut file = scripts.path().join(format!("script-{i}"));
-                            if let Some(extension) = interpreter.file_extension() {
-                                file.set_extension(extension);
-                            }
-                            fs::write(&file, body)?;
-                            let mut words = interpreter.argv().to_vec();
-                            words.push(file.into_os_string());
-                            lines.push(words);
-                            names.push(name.clone());
-                        }
-                    }
-                }
-                let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                let (script, args) = driver(&lines, &names);
-                let mut cmd = Command::new("/bin/sh");
-                cmd.arg("-c").arg(script).arg("ensaio").args(args);
-                cmd
-            }
-        };
+        let (program, args) = step.argv(scripts.path())?;
+        let mut cmd = Command::new(program);
+        cmd.args(args);
         cmd.current_dir(&step.cwd);
         match &step.env {
             Env::Inherit(vars) => {
