@@ -3,9 +3,12 @@ use anyhow::{Result, bail};
 use ensaio_dag::{Job, Plan};
 use ensaio_exec::{Finished, Runner, Signal, Status};
 use std::{
+    env,
+    ffi::OsString,
     fmt, fs,
     io::{self, ErrorKind, Write},
     num::NonZeroUsize,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -42,10 +45,39 @@ pub fn report(message: impl fmt::Display) {
     let _ = writeln!(io::stderr(), "{message}");
 }
 
+fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// The commands of `plan` that jobs could not find. A name with a slash is a path from `dir`;
+/// any other is looked up on the `PATH` the jobs see, which a parameter can set. Jobs run in
+/// `dir`, so relative `PATH` entries, including empty ones, are taken from there.
+fn missing<'p>(plan: &'p Plan, dir: &Path) -> Vec<&'p str> {
+    let path = match plan.params().get("PATH") {
+        Some(path) => OsString::from(path),
+        None => env::var_os("PATH").unwrap_or_default(),
+    };
+    plan.requires()
+        .iter()
+        .map(String::as_str)
+        .filter(|command| {
+            if command.contains('/') {
+                !is_executable(&dir.join(command))
+            } else {
+                !env::split_paths(&path).any(|d| is_executable(&dir.join(d).join(command)))
+            }
+        })
+        .collect()
+}
+
 /// Run every job of `plan` through the vai daemon. Each job is submitted once its prerequisites
 /// have succeeded, and the daemon's CPU budget decides how many run at once. After a failure no
 /// further job is submitted.
 pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
+    let missing = missing(plan, dir);
+    if !missing.is_empty() {
+        bail!("missing required commands: {}", missing.join(", "));
+    }
     let state = private_dir(dir)?;
     let all: Vec<&Job> = plan.jobs().map(|(_, job)| job).collect();
     let (steps, edges) = plan.steps(dir);
@@ -55,7 +87,7 @@ pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
     let results = runner.run(
         &steps,
         &edges,
-        |i, _| check(vai.run(&steps[i], all[i].id.as_str(), &state, &runner)?),
+        |i, _| check(vai.run(&steps[i], all[i].id.as_str(), all[i].cpus, &state, &runner)?),
         |i, result| match result {
             Ok(finished) if finished.status == Status::Interrupted => {
                 report(format_args!("interrupted {}", all[i].id))

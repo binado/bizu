@@ -32,8 +32,8 @@ A file target runs the whole document. A heading target runs its selected jobs a
 
 ## Features
 
-- Shell fences marked with `sh` or `bash` run by default. Pass `skip=true` (e.g. `sh skip=true`) to opt out. Each fence starts a fresh shell in the document directory. Ensaio enables `-eu` in both shells and `pipefail` in Bash.
-- `ens run` submits each job to the vai daemon. If none is running, `ens` starts one from its own executable, which keeps running after `ens` exits and is shared with every other vai client. A job is submitted once its prerequisites have succeeded, labelled with its heading, and the daemon's CPU budget decides how many run at once, shared with every other vai job. Each job reserves one CPU, so vai sets `OMP_NUM_THREADS` and the other thread variables to 1. Raise the budget with `vai daemon --cpus N`.
+- Shell fences marked with `sh` or `bash` run by default, and so do fences in languages declared under `ensaio.interpreters`. Pass `skip=true` (e.g. `sh skip=true`) to opt out. Each fence starts a fresh shell in the document directory. Ensaio enables `-eu` in both shells and `pipefail` in Bash.
+- `ens run` submits each job to the vai daemon. If none is running, `ens` starts one from its own executable, which keeps running after `ens` exits and is shared with every other vai client. A job is submitted once its prerequisites have succeeded, labelled with its heading, and the daemon's CPU budget decides how many run at once, shared with every other vai job. A job reserves one CPU unless the frontmatter or its fences ask for more (see below), and vai sets `OMP_NUM_THREADS` and the other thread variables to match. Raise the budget with `vai daemon --cpus N`; vai refuses a job that needs more than the whole budget.
 - Ensaio prints `<heading>: vai job N` when it submits a job, and the job's stdout and stderr, whole, when it ends. With the `vai` CLI installed, `vai logs N --follow` shows a job while it runs, and `vai show N` records where it came from.
 - After a job fails, Ensaio submits no further jobs. Jobs already submitted run to the end.
 - Fences receive EOF on stdin.
@@ -42,7 +42,28 @@ A file target runs the whole document. A heading target runs its selected jobs a
 - Write `Depends on:` as a paragraph followed by a bullet list of heading links. Link to a group to select its runnable descendants, or collect links under a dependency-only heading to define an aggregate.
 - `Produces:` and `For each:` are reserved labels. Using either is an error.
 - On `SIGINT`, `SIGTERM`, or `SIGHUP`, Ensaio cancels its submitted jobs in vai and exits with 128 plus the signal number. Hangups stay ignored under `nohup`.
-- Declare string defaults under `ensaio.params` in YAML frontmatter. A value is a string unless YAML reads it as a number, as `true` or `false`, or as null. Quote such values, including ones with leading zeros or underscores such as `0755` and `1_000`. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
+
+## Frontmatter
+
+Settings go under the `ensaio:` key of the YAML frontmatter. An unknown key is an error.
+
+```yaml
+---
+ensaio:
+  params:
+    MIN_COVERAGE: "0.80"
+  interpreters:
+    python: [uv, run, python]
+    julia: { argv: [julia, --project], ext: jl }
+  cpus: 2
+  requires: [uv, julia]
+---
+```
+
+- `params` declares string defaults, which `--set NAME=VALUE` overrides. A value is a string unless YAML reads it as a number, as `true` or `false`, or as null. Quote such values, including ones with leading zeros or underscores such as `0755` and `1_000`. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
+- `interpreters` maps a fence language to the command that runs it. Ensaio writes the fence to a file and runs `<argv…> FILE`, in the document directory with the parameters set. Use the mapping form with `ext` for tools that need a file extension, such as `uv run` with inline script metadata (`{ argv: [uv, run], ext: py }`). Key by the fence language, so editors still highlight it. `sh` and `bash` cannot be redefined.
+- `cpus` is how many CPUs each job reserves in vai, 1 by default. A fence can ask for more with `cpus=N` (e.g. `python cpus=8`), and a job reserves the most that any of its fences asks for.
+- `requires` lists commands that must be on `PATH` before `ens run` submits anything. A parameter named `PATH` changes where Ensaio looks. A name with a slash is a path from the document directory.
 
 ## Document syntax
 

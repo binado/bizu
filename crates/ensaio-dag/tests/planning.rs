@@ -1,4 +1,5 @@
-use ensaio_dag::{Params, parse, plan};
+use ensaio_dag::{Params, Shell, parse, plan};
+use ensaio_exec::Interpreter;
 const RUN: &str = "```sh\ntrue\n```\n";
 
 fn error(doc: &str) -> String {
@@ -214,4 +215,81 @@ fn fence_header_options() {
         let message = error(&format!("# A\n```{header}\ntrue\n```\n"));
         assert!(message.contains(expected), "{header}: {message}");
     }
+}
+
+#[test]
+fn frontmatter_settings() {
+    let book = parse(
+        "---\nensaio:\n  interpreters:\n    python: [uv, run, python]\n    julia: {argv: [julia], ext: jl}\n  cpus: 2\n  requires: [uv]\n---\n# A\n```python\nprint(1)\n```\n```sh cpus=4\ntrue\n```\n# B\n```julia\n1\n```\n# C\n```python skip=true\n```\n# D\n```r\n1\n```\n",
+    )
+    .unwrap();
+    let p = plan(&book, None, &Params::new()).unwrap();
+    assert_eq!(p.requires(), ["uv"]);
+    let jobs: Vec<_> = p
+        .jobs()
+        .map(|(_, j)| (j.id.as_str(), j.cpus.get()))
+        .collect();
+    assert_eq!(jobs, [("a", 4), ("b", 2)]);
+    let interpreters: Vec<_> = p
+        .jobs()
+        .flat_map(|(_, j)| j.blocks.iter().map(|b| b.interpreter.clone()))
+        .collect();
+    assert_eq!(
+        interpreters,
+        [
+            Interpreter::new(["uv", "run", "python"]),
+            Shell::Sh.interpreter(),
+            Interpreter::new(["julia"]).extension("jl"),
+        ]
+    );
+
+    let p = plan(
+        &parse(&format!("# A\n{RUN}")).unwrap(),
+        None,
+        &Params::new(),
+    )
+    .unwrap();
+    assert_eq!(p.job(p.jobs().next().unwrap().0).cpus.get(), 1);
+    assert!(p.requires().is_empty());
+}
+
+#[test]
+fn invalid_frontmatter_settings() {
+    for (yaml, expected) in [
+        ("{interpreter: {}}", "unknown field `interpreter`"),
+        ("{interpreters: {sh: [zsh]}}", "built-in sh interpreter"),
+        ("{interpreters: {bash: [zsh]}}", "built-in bash interpreter"),
+        (
+            "{interpreters: {py: []}}",
+            "interpreter for py needs a program",
+        ),
+        (
+            "{interpreters: {\"my py\": [python]}}",
+            "invalid interpreter language",
+        ),
+        ("{interpreters: {py: python}}", "an argv list, or a mapping"),
+        (
+            "{interpreters: {jl: {argv: [julia]}}}",
+            "an argv list, or a mapping",
+        ),
+        (
+            "{interpreters: {py: {argv: [python], ext: a/b}}}",
+            "invalid script extension \"a/b\"",
+        ),
+        (
+            "{interpreters: {py: {argv: [python], ext: \"\"}}}",
+            "invalid script extension",
+        ),
+        ("{cpus: 0}", "ensaio: invalid value: integer `0`"),
+        ("{requires: [\"\"]}", "invalid required command"),
+        ("[]", "ensaio must be a mapping"),
+    ] {
+        let message = error(&format!("---\nensaio: {yaml}\n---"));
+        assert!(
+            message.starts_with("line 1: ") && message.contains(expected),
+            "{yaml}: {message}"
+        );
+    }
+    let message = error("# A\n```sh cpus=0\ntrue\n```\n");
+    assert!(message.contains("invalid fence option cpus=0"), "{message}");
 }

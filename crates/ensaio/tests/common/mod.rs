@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::TempDir;
-use vai_api::{Client, JobState, Paths, Status};
+use vai_api::{Client, JobRecord, JobState, Paths, Status};
 use vai_daemon::Config;
 
 pub struct Daemon {
@@ -49,16 +49,19 @@ impl Daemon {
         cmd
     }
 
-    /// The label and state of every job the daemon knows, by id.
-    pub fn jobs(&self) -> Vec<(String, JobState)> {
+    /// Every job the daemon knows, by id.
+    pub fn records(&self) -> Vec<JobRecord> {
         let client = Client::new(Paths::new(self.state.path().join("vai")));
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
-        runtime
-            .block_on(client.ps(Status::default()))
-            .unwrap()
+        runtime.block_on(client.ps(Status::default())).unwrap()
+    }
+
+    /// The label and state of every job the daemon knows, by id.
+    pub fn jobs(&self) -> Vec<(String, JobState)> {
+        self.records()
             .into_iter()
             .map(|job| (job.label().unwrap().to_owned(), job.state()))
             .collect()

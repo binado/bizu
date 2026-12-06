@@ -267,6 +267,7 @@ dependencies = [
  "ensaio-core",
  "ensaio-exec",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

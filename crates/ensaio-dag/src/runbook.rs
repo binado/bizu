@@ -1,7 +1,7 @@
 use crate::HeadingId;
 use crate::error::{Error, ErrorKind};
 use ensaio_exec::Interpreter;
-use std::{collections::BTreeMap, fmt};
+use std::{collections::BTreeMap, fmt, num::NonZeroU32};
 
 pub type Params = BTreeMap<String, String>;
 
@@ -44,7 +44,9 @@ impl Shell {
 
 #[derive(Clone, Debug)]
 pub struct Block {
-    pub shell: Shell,
+    pub interpreter: Interpreter,
+    /// CPUs the fence asks vai to reserve.
+    pub cpus: NonZeroU32,
     pub script: String,
     pub line: Line,
 }
@@ -95,6 +97,7 @@ impl Section {
 #[derive(Debug)]
 pub struct Runbook {
     pub(crate) params: Params,
+    pub(crate) requires: Vec<String>,
     pub(crate) sections: Vec<Section>,
 }
 

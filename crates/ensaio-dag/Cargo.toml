@@ -8,4 +8,5 @@ rust-version.workspace = true
 ensaio-core.workspace = true
 ensaio-exec.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
