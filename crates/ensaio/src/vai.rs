@@ -8,7 +8,14 @@ use nix::{
     unistd::Pid,
 };
 use std::{
-    fs::File, io, os::unix::process::ExitStatusExt, path::Path, process::ExitStatus, time::Duration,
+    fs::File,
+    io,
+    os::unix::process::ExitStatusExt,
+    path::Path,
+    process::ExitStatus,
+    sync::mpsc::{self, RecvTimeoutError},
+    thread,
+    time::Duration,
 };
 use tokio::runtime::Runtime;
 use vai_api::{Argv, Client, Exit, JobId, JobRecord, JobState, SubmitOptions, Target};
@@ -86,7 +93,10 @@ impl Vai {
             // The terminal may not be reading, so skip the output rather than block on it.
             return Ok(interrupted());
         }
-        self.write_output(id)?;
+        self.write_output(id, runner)?;
+        if runner.interrupted().is_some() {
+            return Ok(interrupted());
+        }
         Ok(Finished {
             status: Status::Exited(exit_status(&record)?),
             stdout: vec![],
@@ -117,12 +127,26 @@ impl Vai {
         }
     }
 
-    /// Copy the job's stdout and stderr logs, whole, so the output of jobs never mixes.
-    fn write_output(&self, id: JobId) -> Result<()> {
+    /// Copy the job's stdout and stderr logs, whole, so the output of jobs never mixes. A
+    /// termination signal stops the wait, since a reader that has stopped reading can block the
+    /// copy forever.
+    fn write_output(&self, id: JobId, runner: &Runner) -> Result<()> {
         let paths = self.client.paths();
-        // The terminal can be gone after a hangup, so a failed write is not an error.
-        let _ = io::copy(&mut File::open(paths.stdout(id))?, &mut io::stdout().lock());
-        let _ = io::copy(&mut File::open(paths.stderr(id))?, &mut io::stderr().lock());
+        let (mut stdout, mut stderr) =
+            (File::open(paths.stdout(id))?, File::open(paths.stderr(id))?);
+        let (done, copied) = mpsc::channel();
+        // Not joined: the process exits without it if a signal arrives first.
+        thread::spawn(move || {
+            // The terminal can be gone after a hangup, so a failed write is not an error.
+            let _ = io::copy(&mut stdout, &mut io::stdout().lock());
+            let _ = io::copy(&mut stderr, &mut io::stderr().lock());
+            let _ = done.send(());
+        });
+        while let Err(RecvTimeoutError::Timeout) = copied.recv_timeout(POLL) {
+            if runner.interrupted().is_some() {
+                break;
+            }
+        }
         Ok(())
     }
 }

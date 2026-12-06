@@ -102,13 +102,13 @@ fn detached_process_cannot_hold_the_run() {
 #[test]
 fn interrupt_does_not_wait_for_blocked_stdout() {
     let daemon = Daemon::start(1);
-    let dir = fixture("# A\n\n```sh\ntouch ready\nseq 1 200000\nsleep 5\necho new > result\n```\n");
-    // Nothing reads the piped stdout, so a copy of the job's output would block.
+    let dir = fixture("# A\n\n```sh\nseq 1 200000\ntouch done\n```\n");
+    // Nothing reads the piped stdout, so writing the job's output blocks once the pipe fills.
     let child = spawn(dir.path(), daemon.run(dir.path(), &["methods.md"]));
-    wait_until(|| dir.path().join("ready").exists());
-    thread::sleep(Duration::from_millis(300));
+    wait_until(|| dir.path().join("done").exists());
+    thread::sleep(Duration::from_millis(500));
     send(&child, Signal::SIGINT);
     let out = wait_within(child, Duration::from_secs(4));
     assert_eq!(out.status.code(), Some(130));
-    assert!(!dir.path().join("result").exists());
+    assert!(text(&out.stderr).contains("interrupted a\n"));
 }
