@@ -42,12 +42,22 @@ pub enum ErrorKind {
     Yaml(String),
     #[error("{0} is reserved for v2")]
     Reserved(&'static str),
+    #[error("ensaio: {0}")]
+    Settings(String),
     #[error("{0} must be a mapping")]
     ExpectedMapping(&'static str),
     #[error("invalid environment parameter {0}")]
     InvalidParameterName(String),
     #[error("{0} requires a YAML string")]
     NonStringParameter(String),
+    #[error("cannot redefine the built-in {0} interpreter")]
+    BuiltinInterpreter(String),
+    #[error("invalid interpreter language {0}")]
+    InvalidLanguage(String),
+    #[error("interpreter for {0} needs a program")]
+    EmptyInterpreter(String),
+    #[error("invalid required command {0}")]
+    InvalidRequirement(String),
     #[error("invalid fence option {0}")]
     InvalidFenceOption(String),
     #[error("unknown fence option {0}")]

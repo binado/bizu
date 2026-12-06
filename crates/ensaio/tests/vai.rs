@@ -119,3 +119,72 @@ fn ens_starts_the_daemon_from_its_own_executable() {
             .unwrap()
     );
 }
+
+#[test]
+fn frontmatter_interpreters_and_cpus_reach_the_job() {
+    let daemon = Daemon::start(4);
+    let dir = fixture(
+        r#"---
+ensaio:
+  interpreters:
+    awk: [awk, -f]
+  cpus: 2
+---
+
+# Count
+
+```awk
+BEGIN { print "from awk" }
+```
+
+# Wide
+
+Depends on:
+
+- [Count](#count)
+
+```sh cpus=3
+echo "$OMP_NUM_THREADS"
+```
+"#,
+    );
+    let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "from awk\n3\n");
+    let cpus: Vec<_> = daemon
+        .records()
+        .iter()
+        .map(|job| (job.label().unwrap().to_owned(), job.cpus().get()))
+        .collect();
+    assert_eq!(cpus, [("count".to_owned(), 2), ("wide".to_owned(), 3)]);
+}
+
+#[test]
+fn a_missing_required_command_submits_nothing() {
+    let daemon = Daemon::start(1);
+    let dir = fixture(
+        "---\nensaio:\n  requires: [sh, ensaio-no-such-tool, ./tool]\n---\n\n# A\n\n```sh\ntrue\n```\n",
+    );
+    let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    let stderr = text(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("missing required commands: ensaio-no-such-tool, ./tool"),
+        "{stderr}"
+    );
+    assert!(daemon.jobs().is_empty());
+
+    let tool = dir.path().join("tool");
+    std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let output = daemon
+        .run(dir.path(), &["methods.md"])
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
+        .output()
+        .unwrap();
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("missing required commands: ensaio-no-such-tool\n"),
+        "{stderr}"
+    );
+}

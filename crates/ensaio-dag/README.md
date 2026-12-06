@@ -26,7 +26,7 @@ for (_, job) in plan.jobs() {
 
 ## Features
 
-- Parses `sh` and `bash` fences, `Depends on:` lists and `ensaio.params` frontmatter into a `Runbook`.
+- Parses `sh`, `bash` and frontmatter-declared fences, `Depends on:` lists and `ensaio:` frontmatter into a `Runbook`.
 - Builds a `Plan` for a whole document or for one heading and its prerequisites, with parameter overrides.
 - Rejects cycles, unknown links and malformed declarations with errors located in the source.
 - Produces jobs and dependency edges for `ensaio-exec` to run.

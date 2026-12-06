@@ -10,6 +10,7 @@ use nix::{
 use std::{
     fs::File,
     io::{self, Write},
+    num::NonZeroU32,
     os::unix::process::ExitStatusExt,
     path::Path,
     process::ExitStatus,
@@ -43,12 +44,13 @@ impl Vai {
         })
     }
 
-    /// Submit `step` as one job labelled `label`, wait for it, then write its output. A
+    /// Submit `step` as one job labelled `label` that reserves `cpus`, wait for it, then write its output. A
     /// termination signal that `runner` receives cancels the job.
     pub fn run(
         &self,
         step: &Step,
         label: &str,
+        cpus: NonZeroU32,
         scratch: &Path,
         runner: &Runner,
     ) -> Result<Finished> {
@@ -73,7 +75,11 @@ impl Vai {
             .into_iter()
             .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
             .collect();
-        let options = SubmitOptions::new().cwd(step.cwd()).env(env).label(label);
+        let options = SubmitOptions::new()
+            .cwd(step.cwd())
+            .env(env)
+            .cpus(cpus)
+            .label(label);
         if runner.interrupted().is_some() {
             return Ok(interrupted());
         }

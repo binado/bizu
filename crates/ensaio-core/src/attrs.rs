@@ -178,7 +178,10 @@ impl Value<'_> {
 macro_rules! parsed {
     ($($method:ident => $visit:ident),* $(,)?) => {$(
         fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, AttrError> {
-            visitor.$visit(self.value.parse().map_err(|_| self.invalid())?)
+            // A value the type parses but rejects, such as `0` for a `NonZeroU32`, is invalid too.
+            visitor
+                .$visit(self.value.parse().map_err(|_| self.invalid())?)
+                .map_err(|_: AttrError| self.invalid())
         }
     )*};
 }

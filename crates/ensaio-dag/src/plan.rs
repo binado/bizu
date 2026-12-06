@@ -6,6 +6,7 @@ use crate::{
 use ensaio_exec::{Cmd, Env, Step};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
     path::Path,
 };
 
@@ -18,6 +19,8 @@ pub struct Job {
     pub id: HeadingId,
     pub line: Line,
     pub blocks: Vec<Block>,
+    /// CPUs the job reserves: the most that any of its fences asks for.
+    pub cpus: NonZeroU32,
     /// Prerequisites in the same plan, expanded to executable sections.
     pub dependencies: Vec<JobIndex>,
 }
@@ -26,6 +29,7 @@ pub struct Job {
 #[derive(Debug)]
 pub struct Plan {
     params: Params,
+    requires: Vec<String>,
     jobs: Vec<Job>,
     selectable: Vec<HeadingId>,
 }
@@ -33,6 +37,11 @@ pub struct Plan {
 impl Plan {
     pub fn params(&self) -> &Params {
         &self.params
+    }
+
+    /// Commands the document needs on `PATH` before any job runs.
+    pub fn requires(&self) -> &[String] {
+        &self.requires
     }
 
     /// Selected jobs in document order.
@@ -81,7 +90,7 @@ impl Plan {
                     Step::new(dir).env(Env::Inherit(env.clone())),
                     |step, block| {
                         step.command(Cmd::Script {
-                            interpreter: block.shell.interpreter(),
+                            interpreter: block.interpreter.clone(),
                             body: block.script.clone(),
                             name: format!("fence at {}", block.line),
                         })
@@ -249,11 +258,18 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
             id: sections[i].id.clone(),
             line: sections[i].line,
             blocks: sections[i].blocks.clone(),
+            cpus: sections[i]
+                .blocks
+                .iter()
+                .map(|b| b.cpus)
+                .max()
+                .unwrap_or(NonZeroU32::MIN),
             dependencies: dependencies.remove(&i).unwrap_or_default(),
         })
         .collect();
     Ok(Plan {
         params,
+        requires: book.requires.clone(),
         jobs,
         selectable,
     })

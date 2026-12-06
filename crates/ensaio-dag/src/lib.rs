@@ -11,9 +11,10 @@ pub use runbook::{Block, Line, Params, Runbook, Section, Shell};
 use ensaio_core::{
     Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern, Span,
 };
+use ensaio_exec::Interpreter;
 use runbook::Dependency;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, num::NonZeroU32};
 
 /// Labels kept for later versions of the grammar.
 const RESERVED: [&str; 2] = ["For each:", "Produces:"];
@@ -31,16 +32,51 @@ impl ErrorKind {
 }
 
 enum Decl {
-    /// A shell fence, or `None` for one marked `skip=true`.
-    Shell(Option<Block>),
+    /// A fence that runs, or `None` for one marked `skip=true`.
+    Run(Option<Block>),
     DependsOn(Vec<Dependency>),
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ShellAttrs {
+struct FenceAttrs {
     #[serde(default)]
     skip: bool,
+    cpus: Option<NonZeroU32>,
+}
+
+/// The `ensaio:` frontmatter key.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    params: Option<serde_json::Value>,
+    #[serde(default)]
+    interpreters: BTreeMap<String, InterpreterSpec>,
+    cpus: Option<NonZeroU32>,
+    #[serde(default)]
+    requires: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "an argv list, or a mapping with argv and ext")]
+enum InterpreterSpec {
+    Argv(Vec<String>),
+    Script(ScriptSpec),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScriptSpec {
+    argv: Vec<String>,
+    ext: String,
+}
+
+/// What the frontmatter declares for the whole document.
+struct Metadata {
+    params: Params,
+    interpreters: BTreeMap<String, Interpreter>,
+    cpus: NonZeroU32,
+    requires: Vec<String>,
 }
 
 fn fence_option(error: AttrError) -> ErrorKind {
@@ -54,42 +90,87 @@ fn fence_option(error: AttrError) -> ErrorKind {
     }
 }
 
-fn metadata(frontmatter: &Frontmatter) -> Result<Params, Error> {
+fn metadata(frontmatter: Option<&Frontmatter>) -> Result<Metadata, Error> {
     let line = Line(1);
-    let doc = frontmatter
-        .value()
-        .map_err(|e| line.error(ErrorKind::Yaml(e.to_string())))?;
-    let mut params = Params::new();
-    for key in ["matrix", "loop"] {
-        if doc.get(key).is_some() || doc.get("ensaio").and_then(|r| r.get(key)).is_some() {
-            return Err(line.error(ErrorKind::Reserved(key)));
-        }
-    }
-    let Some(ensaio) = doc.get("ensaio") else {
-        return Ok(params);
+    let settings = match frontmatter {
+        None => Settings::default(),
+        Some(frontmatter) => settings(frontmatter).map_err(|kind| line.error(kind))?,
     };
-    let ensaio = ensaio
-        .as_object()
-        .ok_or_else(|| line.error(ErrorKind::ExpectedMapping("ensaio")))?;
-    if let Some(values) = ensaio.get("params") {
+    let mut params = Params::new();
+    if let Some(values) = settings.params {
         for (key, val) in values
             .as_object()
             .ok_or_else(|| line.error(ErrorKind::ExpectedMapping("params")))?
         {
-            if key.is_empty()
-                || !key.bytes().enumerate().all(|(i, b)| {
-                    b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())
-                })
-            {
+            if !is_identifier(key) {
                 return Err(line.error(ErrorKind::InvalidParameterName(format!("{key:?}"))));
             }
             let val = val
                 .as_str()
-                .ok_or_else(|| line.error(ErrorKind::NonStringParameter(key.clone())))?;
-            params.insert(key.clone(), val.to_owned());
+                .ok_or_else(|| line.error(ErrorKind::NonStringParameter(key.to_owned())))?;
+            params.insert(key.to_owned(), val.to_owned());
         }
     }
-    Ok(params)
+    let mut interpreters = BTreeMap::from([
+        ("sh".to_owned(), Shell::Sh.interpreter()),
+        ("bash".to_owned(), Shell::Bash.interpreter()),
+    ]);
+    for (lang, spec) in settings.interpreters {
+        if interpreters.contains_key(&lang) {
+            return Err(line.error(ErrorKind::BuiltinInterpreter(lang)));
+        }
+        if lang.is_empty() || lang.contains(|c: char| c.is_whitespace() || c == '`') {
+            return Err(line.error(ErrorKind::InvalidLanguage(format!("{lang:?}"))));
+        }
+        let (argv, ext) = match spec {
+            InterpreterSpec::Argv(argv) => (argv, None),
+            InterpreterSpec::Script(ScriptSpec { argv, ext }) => (argv, Some(ext)),
+        };
+        if argv.is_empty() {
+            return Err(line.error(ErrorKind::EmptyInterpreter(lang)));
+        }
+        let interpreter = Interpreter::new(argv);
+        let interpreter = match ext {
+            Some(ext) => interpreter.extension(ext),
+            None => interpreter,
+        };
+        interpreters.insert(lang, interpreter);
+    }
+    if let Some(command) = settings.requires.iter().find(|c| c.trim().is_empty()) {
+        return Err(line.error(ErrorKind::InvalidRequirement(format!("{command:?}"))));
+    }
+    Ok(Metadata {
+        params,
+        interpreters,
+        cpus: settings.cpus.unwrap_or(NonZeroU32::MIN),
+        requires: settings.requires,
+    })
+}
+
+fn settings(frontmatter: &Frontmatter) -> Result<Settings, ErrorKind> {
+    let doc = frontmatter
+        .value()
+        .map_err(|e| ErrorKind::Yaml(e.to_string()))?;
+    for key in ["matrix", "loop"] {
+        if doc.get(key).is_some() || doc.get("ensaio").and_then(|r| r.get(key)).is_some() {
+            return Err(ErrorKind::Reserved(key));
+        }
+    }
+    match doc.get("ensaio") {
+        None => Ok(Settings::default()),
+        Some(ensaio) if !ensaio.is_object() => Err(ErrorKind::ExpectedMapping("ensaio")),
+        Some(ensaio) => {
+            Settings::deserialize(ensaio).map_err(|e| ErrorKind::Settings(e.to_string()))
+        }
+    }
+}
+
+fn is_identifier(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
 }
 
 /// The destination of a link that is the only content of its item.
@@ -134,30 +215,39 @@ fn items<T>(
         .collect()
 }
 
-/// Read top-level method sections. Non-shell fences and `skip=true` fences are documentation.
+/// Read top-level method sections. Fences in languages without an interpreter, and `skip=true`
+/// fences, are documentation.
 pub fn parse(text: &str) -> Result<Runbook, Error> {
     let doc = Document::parse(text);
     let line = |span: Span| Line(doc.line(span.start()));
-    let params = doc.frontmatter().map(metadata).transpose()?;
+    let Metadata {
+        params,
+        interpreters,
+        cpus: default_cpus,
+        requires,
+    } = metadata(doc.frontmatter())?;
 
-    let shell = |shell: Shell| {
+    let run = |interpreter: Interpreter| {
         move |fence: &Fence| -> Result<Decl, Fault> {
             let attrs = fence
                 .attrs()
                 .map_err(|e| fence_option(e).at(fence.span()))?;
-            let ShellAttrs { skip } = attrs
+            let FenceAttrs { skip, cpus } = attrs
                 .deserialize()
                 .map_err(|e| fence_option(e).at(fence.span()))?;
-            Ok(Decl::Shell((!skip).then(|| Block {
-                shell,
+            Ok(Decl::Run((!skip).then(|| Block {
+                interpreter: interpreter.clone(),
+                cpus: cpus.unwrap_or(default_cpus),
                 script: fence.body().to_owned(),
                 line: line(fence.span()),
             })))
         }
     };
-    let grammar = Grammar::new()
-        .fence("sh", shell(Shell::Sh))
-        .fence("bash", shell(Shell::Bash))
+    let grammar = interpreters
+        .into_iter()
+        .fold(Grammar::new(), |grammar, (lang, interpreter)| {
+            grammar.fence(&lang, run(interpreter))
+        })
         .label("Depends on:", |a| {
             items(a, Declaration::DependsOn, &line, dependency).map(Decl::DependsOn)
         })
@@ -192,7 +282,8 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
     }
 
     let mut book = Runbook {
-        params: params.unwrap_or_default(),
+        params,
+        requires,
         sections: vec![],
     };
     let mut index = BTreeMap::new();
@@ -230,9 +321,9 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         };
         let section = index.get(&section).map(|&i| &mut book.sections[i]);
         let fault = match (decl, section) {
-            (Decl::Shell(None), _) => None,
-            (Decl::Shell(Some(_)), None) => Some(ErrorKind::FenceWithoutHeading),
-            (Decl::Shell(Some(block)), Some(section)) => {
+            (Decl::Run(None), _) => None,
+            (Decl::Run(Some(_)), None) => Some(ErrorKind::FenceWithoutHeading),
+            (Decl::Run(Some(block)), Some(section)) => {
                 section.blocks.push(block);
                 None
             }
