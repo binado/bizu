@@ -138,3 +138,70 @@ Depends on:
 
 - [Missing](#missing)
 ````
+
+# A root heading scopes tasks
+
+`README.md`:
+
+````md
+---
+ensaio:
+  root: tasks
+---
+
+# My project
+
+Install it first.
+
+```sh
+curl https://example.com/install.sh | sh
+```
+
+# Tasks
+
+## Build
+
+Compiles the project.
+
+```sh
+echo build
+```
+
+## Test
+
+Depends on:
+
+- [Build](#build)
+
+```sh
+echo test
+```
+````
+
+## List shows only headings under the root
+
+```console
+$ ens list README.md
+```
+
+`stdout`:
+
+```text
+#tasks	Tasks	README.md:14	
+#build	Build	README.md:16	Compiles the project.
+#test	Test	README.md:24	
+```
+
+## A file target plans only tasks under the root
+
+```console
+$ ens plan README.md
+```
+
+`stdout`:
+
+```text
+job build	README.md:16
+job test	README.md:24
+build → test
+```

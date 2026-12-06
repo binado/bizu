@@ -293,3 +293,35 @@ fn invalid_frontmatter_settings() {
     let message = error("# A\n```sh cpus=0\ntrue\n```\n");
     assert!(message.contains("invalid fence option cpus=0"), "{message}");
 }
+
+#[test]
+fn root_scopes_tasks_to_one_heading() {
+    let doc = "---\nensaio: {root: tasks}\n---\n```sh\nnot a task\n```\n# Project\nDepends on:\n\n- [x](#nowhere)\n\n```sh bad=option\ncurl | sh\n```\nProduces:\n\n- `x`\n\n# Tasks\nRun these.\n## Build\n```sh\ntrue\n```\n## Test\nDepends on:\n\n- [Build](#build)\n\n```sh\ntrue\n```\n# Notes\n```sh\nexit 1\n```\n";
+    let book = parse(doc).unwrap();
+    let ids: Vec<_> = book.sections().iter().map(|s| s.id().as_str()).collect();
+    assert_eq!(ids, ["tasks", "build", "test"]);
+    let p = plan(&book, None, &Params::new()).unwrap();
+    let jobs: Vec<_> = p.jobs().map(|(_, j)| j.id.as_str()).collect();
+    assert_eq!(jobs, ["build", "test"]);
+    assert_eq!(p.selectable().len(), 3);
+    let p = plan(&book, Some("tasks"), &Params::new()).unwrap();
+    assert_eq!(p.jobs().count(), 2);
+
+    for (doc, expected) in [
+        (
+            "---\nensaio: {root: missing}\n---\n# Tasks\n",
+            "line 1: unknown root heading #missing",
+        ),
+        (
+            "---\nensaio: {root: tasks}\n---\n# Setup\n```sh\ntrue\n```\n# Tasks\n## A\nDepends on:\n\n- [Setup](#setup)\n",
+            "line 12: dependency on #setup outside the root heading",
+        ),
+        (
+            "---\nensaio: {root: tasks}\n---\n# Tasks\n## A\n```sh bad=option\ntrue\n```\n",
+            "unknown fence option bad",
+        ),
+    ] {
+        let message = error(doc);
+        assert!(message.contains(expected), "{message}");
+    }
+}
