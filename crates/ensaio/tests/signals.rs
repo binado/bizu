@@ -5,11 +5,13 @@ use nix::{
 use std::{
     fs,
     path::Path,
-    process::{Child, Command, Output, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
-use tempfile::{TempDir, tempdir};
+
+mod common;
+use common::{Daemon, fixture, text, wait_until, wait_within};
 
 const JOB: &str = r#"# A
 
@@ -25,79 +27,51 @@ touch survived
 ```
 "#;
 
-fn fixture(doc: &str) -> TempDir {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("methods.md"), doc).unwrap();
-    dir
-}
-
-fn spawn(dir: &Path, mut cmd: Command, jobs: &str) -> Child {
-    cmd.args(["run", "methods.md", "--jobs", jobs])
-        .current_dir(dir)
+fn spawn(dir: &Path, mut cmd: Command) -> Child {
+    cmd.current_dir(dir)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap()
 }
 
-fn ens() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_ens"))
-}
-
-fn wait_until(mut condition: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !condition() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out");
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
 fn send(child: &Child, signal: Signal) {
     kill(Pid::from_raw(child.id() as i32), signal).unwrap();
-}
-
-/// Collect output without waiting for detached processes to close the pipes.
-fn wait_within(mut child: Child, limit: Duration) -> Output {
-    let start = Instant::now();
-    while child.try_wait().unwrap().is_none() {
-        if start.elapsed() > limit {
-            child.kill().unwrap();
-            panic!("ens did not exit within {limit:?}");
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    child.wait_with_output().unwrap()
 }
 
 #[test]
 fn termination_signals_stop_the_job() {
     for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP] {
-        for jobs in ["1", "2"] {
-            let dir = fixture(JOB);
-            let child = spawn(dir.path(), ens(), jobs);
-            wait_until(|| dir.path().join("ready").exists());
-            send(&child, signal);
-            // A repeated signal must not cut the shutdown short.
-            send(&child, signal);
-            // An unreaped shell would hold the group for the full two-second grace period.
-            let out = wait_within(child, Duration::from_millis(1500));
-            assert_eq!(out.status.code(), Some(128 + signal as i32));
-            let stderr = String::from_utf8(out.stderr).unwrap();
-            assert_eq!(stderr, format!("interrupted a\ninterrupted by {signal}\n"));
-            fs::write(dir.path().join("release"), "").unwrap();
-            thread::sleep(Duration::from_millis(100));
-            assert!(!dir.path().join("survived").exists());
-        }
+        let daemon = Daemon::start(1);
+        let dir = fixture(JOB);
+        let child = spawn(dir.path(), daemon.run(dir.path(), &["methods.md"]));
+        wait_until(|| dir.path().join("ready").exists());
+        send(&child, signal);
+        // A repeated signal must not cut the shutdown short.
+        send(&child, signal);
+        let out = wait_within(child, Duration::from_secs(3));
+        assert_eq!(out.status.code(), Some(128 + signal as i32));
+        assert_eq!(
+            text(&out.stderr),
+            format!("a: vai job 1\ninterrupted a\ninterrupted by {signal}\n")
+        );
+        fs::write(dir.path().join("release"), "").unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert!(!dir.path().join("survived").exists());
     }
 }
 
 #[test]
 fn nohup_keeps_hangups_ignored() {
+    let daemon = Daemon::start(1);
     let dir = fixture(JOB);
     let mut cmd = Command::new("sh");
     cmd.args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
-        .arg(env!("CARGO_BIN_EXE_ens"));
-    let child = spawn(dir.path(), cmd, "1");
+        .arg(env!("CARGO_BIN_EXE_ens"))
+        .args(["run", "methods.md"]);
+    let state = daemon.ens(dir.path());
+    cmd.envs(state.get_envs().filter_map(|(k, v)| Some((k, v?))));
+    let child = spawn(dir.path(), cmd);
     wait_until(|| dir.path().join("ready").exists());
     send(&child, Signal::SIGHUP);
     thread::sleep(Duration::from_millis(100));
@@ -107,39 +81,30 @@ fn nohup_keeps_hangups_ignored() {
     assert!(dir.path().join("survived").exists());
 }
 
-// `seq` output larger than a pipe shows that the bounded drain keeps the job's own output.
-const DETACHED: &str = r#"# A
-
-```sh
-perl -MPOSIX -e 'POSIX::setsid(); open my $f, ">", "detached"; sleep 6' &
-while test ! -e detached; do sleep 0.02; done
-seq 1 100000
-```
-"#;
-
 #[test]
-fn detached_process_cannot_hold_a_parallel_run() {
-    let dir = fixture(DETACHED);
+fn detached_process_cannot_hold_the_run() {
+    let daemon = Daemon::start(1);
+    let dir = fixture(
+        "# A\n\n```sh\nperl -MPOSIX -e 'POSIX::setsid(); open my $f, \">\", \"detached\"; sleep 6' &\n\
+         while test ! -e detached; do sleep 0.02; done\nseq 1 100000\n```\n",
+    );
     let start = Instant::now();
-    let status = ens()
-        .args(["run", "methods.md", "--jobs", "2"])
-        .current_dir(dir.path())
-        .stdout(fs::File::create(dir.path().join("stdout")).unwrap())
-        .status()
-        .unwrap();
-    assert!(status.success());
+    let out = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    assert!(out.status.success());
     assert!(start.elapsed() < Duration::from_secs(4));
-    let log = fs::read_to_string(dir.path().join(".ensaio/a.log")).unwrap();
-    assert!(log.lines().eq((1..=100_000).map(|n| n.to_string())));
-    let stdout = fs::read_to_string(dir.path().join("stdout")).unwrap();
-    assert!(stdout.lines().eq((1..=100_000).map(|n| format!("[a] {n}"))));
+    assert!(
+        text(&out.stdout)
+            .lines()
+            .eq((1..=100_000).map(|n| n.to_string()))
+    );
 }
 
 #[test]
 fn interrupt_does_not_wait_for_blocked_stdout() {
-    let dir = fixture("# A\n\n```sh\ntouch ready\nseq 1 200000\necho new > result\n```\n");
-    // Nothing reads the piped stdout, so the copy blocks once the pipe fills.
-    let child = spawn(dir.path(), ens(), "2");
+    let daemon = Daemon::start(1);
+    let dir = fixture("# A\n\n```sh\ntouch ready\nseq 1 200000\nsleep 5\necho new > result\n```\n");
+    // Nothing reads the piped stdout, so a copy of the job's output would block.
+    let child = spawn(dir.path(), daemon.run(dir.path(), &["methods.md"]));
     wait_until(|| dir.path().join("ready").exists());
     thread::sleep(Duration::from_millis(300));
     send(&child, Signal::SIGINT);

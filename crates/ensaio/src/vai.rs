@@ -3,6 +3,10 @@
 use crate::run::report;
 use anyhow::{Context, Result, bail};
 use ensaio_exec::{Finished, Runner, Status, Step};
+use nix::{
+    sys::signal::{Signal, killpg},
+    unistd::Pid,
+};
 use std::{
     fs::File, io, os::unix::process::ExitStatusExt, path::Path, process::ExitStatus, time::Duration,
 };
@@ -11,6 +15,13 @@ use vai_api::{Argv, Client, Exit, JobId, JobRecord, JobState, SubmitOptions, Tar
 
 /// How often a waiting job checks for a termination signal.
 const POLL: Duration = Duration::from_millis(200);
+
+/// The record of a job that is final or stale.
+enum Wait {
+    Ended(JobRecord),
+    /// Cancelled on a termination signal.
+    Cancelled(JobRecord),
+}
 
 pub struct Vai {
     client: Client,
@@ -62,11 +73,19 @@ impl Vai {
             .block_on(self.client.submit(Argv::new(words)?, options))
             .context("submitting to vai (is `vai` on PATH?)")?;
         report(format_args!("{label}: vai job {id}"));
-        let record = self.wait(&runtime, id, runner)?;
-        self.write_output(id)?;
-        let Some(record) = record else {
-            return Ok(interrupted());
+        let (record, cancelled) = match self.wait(&runtime, id, runner)? {
+            Wait::Ended(record) => (record, false),
+            Wait::Cancelled(record) => (record, true),
         };
+        // Like a local step, a job leaves nothing running in its process group.
+        if let Some(process) = record.process() {
+            let _ = killpg(Pid::from_raw(process.pid() as i32), Signal::SIGKILL);
+        }
+        if cancelled {
+            // The terminal may not be reading, so skip the output rather than block on it.
+            return Ok(interrupted());
+        }
+        self.write_output(id)?;
         Ok(Finished {
             status: Status::Exited(exit_status(&record)?),
             stdout: vec![],
@@ -74,23 +93,30 @@ impl Vai {
         })
     }
 
-    /// The job's record once it ends, or `None` after cancelling it on a termination signal.
-    fn wait(&self, runtime: &Runtime, id: JobId, runner: &Runner) -> Result<Option<JobRecord>> {
+    /// Wait for the job to end, cancelling it on a termination signal.
+    fn wait(&self, runtime: &Runtime, id: JobId, runner: &Runner) -> Result<Wait> {
         let target = || vec![Target::Job(id)];
+        let record = |waited: vai_api::Waited| {
+            waited
+                .jobs
+                .into_iter()
+                .next()
+                .context("the daemon forgot the job")
+        };
         loop {
             if runner.interrupted().is_some() {
                 runtime.block_on(self.client.cancel(target()))?;
-                runtime.block_on(self.client.wait(target(), None))?;
-                return Ok(None);
+                let waited = runtime.block_on(self.client.wait(target(), None))?;
+                return Ok(Wait::Cancelled(record(waited)?));
             }
             let waited = runtime.block_on(self.client.wait(target(), Some(POLL)))?;
             if !waited.timed_out {
-                return Ok(waited.jobs.into_iter().next());
+                return Ok(Wait::Ended(record(waited)?));
             }
         }
     }
 
-    /// Copy the job's stdout and stderr logs, whole, so the output of parallel jobs never mixes.
+    /// Copy the job's stdout and stderr logs, whole, so the output of jobs never mixes.
     fn write_output(&self, id: JobId) -> Result<()> {
         let paths = self.client.paths();
         // The terminal can be gone after a hangup, so a failed write is not an error.

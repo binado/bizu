@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use cli::{Action, Cli};
 use ensaio_dag::{Params, Plan, Runbook, parse, plan};
-use run::{RunOutcome, Scheduler};
+use run::RunOutcome;
 use std::{
     fs,
     io::{self, Write},
@@ -52,7 +52,7 @@ fn main() -> Result<ExitCode> {
     let action = Cli::parse().command;
     let (path, fragment, overrides) = match &action {
         Action::List { document } => (document.as_str(), None, Params::new()),
-        Action::Help(t) | Action::Plan(t) | Action::Run { target: t, .. } => {
+        Action::Help(t) | Action::Plan(t) | Action::Run(t) => {
             let (path, fragment) = t
                 .target
                 .split_once('#')
@@ -80,18 +80,13 @@ fn main() -> Result<ExitCode> {
                 println!("{from} → {to}");
             }
         }
-        Action::Run { jobs, vai, .. } => {
-            let scheduler = if vai {
-                Scheduler::Vai
-            } else {
-                Scheduler::Local(jobs)
-            };
+        Action::Run(_) => {
             let dir = std::path::Path::new(path)
                 .canonicalize()?
                 .parent()
                 .unwrap()
                 .to_owned();
-            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir, scheduler)? {
+            if let RunOutcome::Interrupted(signal) = run::run(&plan, &dir)? {
                 // The terminal can be gone after a hangup, so a failed write must not panic.
                 let _ = writeln!(io::stderr(), "interrupted by {signal}");
                 return Ok(ExitCode::from(128 + signal as u8));

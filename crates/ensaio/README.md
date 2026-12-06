@@ -15,14 +15,14 @@ cargo install --locked --path crates/ensaio
 ```sh
 ens list methods.md
 ens plan 'methods.md#figure-2'
-ens run 'methods.md#main-results' --jobs 2 --set MIN_COVERAGE=0.90
+ens run 'methods.md#main-results' --set MIN_COVERAGE=0.90
 ```
 
 ## Features
 
 - `ens list` shows the sections that can be run.
 - `ens plan` prints parameters, jobs and dependency edges without launching a shell.
-- `ens run` executes a document or a heading with its prerequisites, optionally in parallel.
-- Exits with 128 plus the signal number when interrupted, after stopping running jobs.
+- `ens run` executes a document or a heading with its prerequisites as jobs of the vai daemon, which needs `vai` on `PATH`.
+- Exits with 128 plus the signal number when interrupted, after cancelling its jobs.
 
-The document format, options and caveats are in the [workspace README](../../README.md). The parsing and planning live in `ensaio-dag`, and execution lives in `ensaio-exec`.
+The document format, options and caveats are in the [workspace README](../../README.md). The parsing and planning live in `ensaio-dag`, `ensaio-exec` turns each job into a command, and `vai-api` submits it to the daemon.
