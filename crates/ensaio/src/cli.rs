@@ -16,9 +16,8 @@ pub enum Action {
     /// List selectable headings, their descriptions and direct dependencies.
     List {
         document: String,
-        /// Show the source file and line for each heading.
-        #[arg(short, long)]
-        verbose: bool,
+        #[command(flatten)]
+        options: ListOptions,
     },
     /// Describe a heading: its description, dependencies and declared outputs.
     Help(Target),
@@ -26,6 +25,19 @@ pub enum Action {
     Plan(Target),
     /// Execute the target and its prerequisites as jobs of the vai daemon.
     Run(Target),
+}
+
+#[derive(Args, Default)]
+pub struct ListOptions {
+    /// Show the source file and line for each heading.
+    #[arg(short, long)]
+    pub verbose: bool,
+    /// Limit nesting depth, with top-level headings at depth 0.
+    #[arg(short, long)]
+    pub depth: Option<usize>,
+    /// Print the task tree as JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args)]

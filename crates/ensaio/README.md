@@ -20,7 +20,7 @@ ens run 'methods.md#main-results' --set MIN_COVERAGE=0.90
 
 ## Features
 
-- `ens list` shows the sections that can be run as a tree, with their direct dependencies. Add `-v` or `--verbose` to show their source lines.
+- `ens list` shows the sections that can be run as a tree, with their direct dependencies. Use `-d` or `--depth` to limit nesting, `--json` for structured output, and `-v` or `--verbose` to show source lines.
 - `ens plan` prints parameters, jobs and dependency edges without launching a shell.
 - `ens run` executes a document or a heading with its prerequisites as jobs of the vai daemon, starting the daemon from `ens` itself if none is running.
 - Exits with 128 plus the signal number when interrupted, after cancelling its jobs.
