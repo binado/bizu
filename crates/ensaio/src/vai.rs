@@ -14,7 +14,10 @@ use std::{
     os::unix::process::ExitStatusExt,
     path::Path,
     process::ExitStatus,
-    sync::mpsc::{self, RecvTimeoutError},
+    sync::{
+        Mutex,
+        mpsc::{self, RecvTimeoutError},
+    },
     thread,
     time::Duration,
 };
@@ -33,6 +36,8 @@ enum Wait {
 
 pub struct Vai {
     client: Client,
+    /// Jobs submitted and not yet cancelled by a termination signal.
+    submitted: Mutex<Vec<JobId>>,
 }
 
 impl Vai {
@@ -41,6 +46,7 @@ impl Vai {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
             client: Client::from_env()?.with_current_exe(),
+            submitted: Mutex::new(Vec::new()),
         })
     }
 
@@ -86,6 +92,7 @@ impl Vai {
         let id = runtime
             .block_on(self.client.submit(Argv::new(words)?, options))
             .context("submitting to vai")?;
+        self.submitted.lock().unwrap().push(id);
         report(format_args!("{label}: vai job {id}"));
         let (record, cancelled) = match self.wait(&runtime, id, runner)? {
             Wait::Ended(record) => (record, false),
@@ -122,7 +129,7 @@ impl Vai {
         };
         loop {
             if runner.interrupted().is_some() {
-                runtime.block_on(self.client.cancel(target()))?;
+                self.cancel_submitted(runtime)?;
                 let waited = runtime.block_on(self.client.wait(target(), None))?;
                 return Ok(Wait::Cancelled(record(waited)?));
             }
@@ -131,6 +138,22 @@ impl Vai {
                 return Ok(Wait::Ended(record(waited)?));
             }
         }
+    }
+
+    /// Cancel every job submitted so far in one request. The daemon then ends the queued jobs
+    /// before a cancelled job frees its CPUs, which cancelling job by job would not guarantee.
+    fn cancel_submitted(&self, runtime: &Runtime) -> Result<()> {
+        let ids = std::mem::take(&mut *self.submitted.lock().unwrap());
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let targets = ids.iter().map(|&id| Target::Job(id)).collect();
+        if let Err(error) = runtime.block_on(self.client.cancel(targets)) {
+            // Leave the jobs for another thread to cancel.
+            self.submitted.lock().unwrap().extend(ids);
+            return Err(error.into());
+        }
+        Ok(())
     }
 
     /// Copy the job's stdout and stderr logs, whole, so the output of jobs never mixes. A
