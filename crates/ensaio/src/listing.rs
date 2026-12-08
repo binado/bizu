@@ -96,8 +96,8 @@ fn print_tree(
         .flatten()
         .map(|size| usize::from(size.ws_col));
     let color = terminal
-        && !env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
-        && !env::var_os("TERM").is_some_and(|value| value == "dumb");
+        && env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+        && env::var_os("TERM").is_none_or(|value| value != "dumb");
     let (highlight, dim, italic, reset) = if color {
         ("\x1b[1;35m", "\x1b[2m", "\x1b[2;3m", "\x1b[0m")
     } else {
