@@ -1,9 +1,3 @@
----
-ensaio:
-  requires: [cargo]
-  root: development
----
-
 # Ensaio
 
 Ensaio reproduces results by running shell commands from a Markdown methods document in dependency order.
@@ -88,64 +82,4 @@ Run trusted documents. Ensaio does not track the files a job writes: a failed or
 
 ## Development
 
-This section mirrors `mise.toml` for dogfooding. `mise run ci` stays canonical.
-
-### fmt
-
-Applies formatting.
-
-```sh
-cargo fmt --all
-```
-
-### fmt-check
-
-Checks formatting without changing files.
-
-```sh
-cargo fmt --all -- --check
-```
-
-### clippy
-
-Runs Clippy with warnings denied.
-
-```sh
-cargo clippy --locked --workspace --all-targets -- -D warnings
-```
-
-### test
-
-Runs the test suite.
-
-```sh
-cargo test --locked --workspace
-```
-
-### build
-
-Builds the workspace.
-
-```sh
-cargo build --locked --workspace
-```
-
-### docs
-
-Builds docs with warnings denied.
-
-```sh
-RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
-```
-
-### ci
-
-Runs the full check suite.
-
-Depends on:
-
-- [fmt-check](#fmt-check)
-- [clippy](#clippy)
-- [test](#test)
-- [build](#build)
-- [docs](#docs)
+Day-to-day checks live in [tasks.md](tasks.md) and mirror `mise.toml`. `mise run ci` stays canonical.
