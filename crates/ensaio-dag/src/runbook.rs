@@ -87,6 +87,11 @@ impl Section {
         self.line
     }
 
+    /// The parent heading's index in [Runbook::sections].
+    pub fn parent_index(&self) -> Option<usize> {
+        self.parent
+    }
+
     /// Headings this section declares with `Depends on:`, in document order.
     pub fn dependencies(&self) -> impl Iterator<Item = &HeadingId> {
         self.dependencies.iter().map(|d| &d.target)

@@ -13,8 +13,13 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Action {
-    /// List selectable headings, their fragments and the first sentence of their descriptions.
-    List { document: String },
+    /// List selectable headings, their descriptions and direct dependencies.
+    List {
+        document: String,
+        /// Show the source file and line for each heading.
+        #[arg(long)]
+        locations: bool,
+    },
     /// Describe a heading: its description, dependencies and declared outputs.
     Help(Target),
     /// Show the jobs and dependencies selected by a target.

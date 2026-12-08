@@ -26,7 +26,7 @@ ens plan 'methods.md#figure-2'
 ens run 'methods.md#main-results' --set MIN_COVERAGE=0.90
 ```
 
-`ens list` prints each selectable heading with its location and the first sentence of its description. `ens help 'methods.md#heading'` prints the heading's full description and its dependencies. Without a fragment, `ens help` behaves like `ens list`.
+`ens list` shows each selectable heading with its fragment, the first sentence of its description, and its direct dependencies. Tree guides follow the Markdown heading hierarchy, and heading titles are highlighted in color in the terminal. Use `ens list methods.md --locations` to show the file and line for each heading. `ens help 'methods.md#heading'` prints the heading's full description and its dependencies. Without a fragment, `ens help` behaves like `ens list`.
 
 A file target runs the whole document. A heading target runs its selected jobs and their prerequisites. Each invocation reruns shared prerequisites once.
 

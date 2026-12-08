@@ -53,9 +53,31 @@ $ ens list methods.md
 `stdout`:
 
 ```text
-#clean-observations	Clean observations	methods.md:7	
-#fit-the-model	Fit the model	methods.md:14	
-#figure	Figure 2	methods.md:25	
+Clean observations  #clean-observations
+
+Fit the model  #fit-the-model
+  Depends on #clean-observations
+
+Figure 2  #figure
+  Depends on #fit-the-model
+```
+
+## List can include source locations
+
+```console
+$ ens list methods.md --locations
+```
+
+`stdout`:
+
+```text
+Clean observations  #clean-observations  methods.md:7
+
+Fit the model  #fit-the-model  methods.md:14
+  Depends on #clean-observations
+
+Figure 2  #figure  methods.md:25
+  Depends on #fit-the-model
 ```
 
 ## Plan selects prerequisites without running them
@@ -187,9 +209,12 @@ $ ens list README.md
 `stdout`:
 
 ```text
-#tasks	Tasks	README.md:14	
-#build	Build	README.md:16	Compiles the project.
-#test	Test	README.md:24	
+Tasks  #tasks
+  ├─ Build  #build
+  │  Compiles the project.
+  │
+  └─ Test  #test
+     Depends on #build
 ```
 
 ## A file target plans only tasks under the root

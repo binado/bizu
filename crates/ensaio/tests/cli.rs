@@ -31,25 +31,33 @@ fn ens(dir: &TempDir, args: &[&str]) -> String {
 }
 
 #[test]
-fn list_ends_each_row_with_the_first_sentence_of_the_description() {
+fn list_shows_nested_headings_with_summaries_and_direct_dependencies() {
     let dir = fixture(PAPER);
-    let listing = ens(&dir, &["list", "methods.md"]);
-    let rows: Vec<Vec<&str>> = listing.lines().map(|l| l.split('\t').collect()).collect();
-    assert!(rows.iter().all(|row| row.len() == 4));
-    let description = |id: &str| rows.iter().find(|row| row[0] == id).unwrap()[3];
     assert_eq!(
-        description("#preparation"),
-        "Prepares the observations that every later step uses."
+        ens(&dir, &["list", "methods.md"]),
+        concat!(
+            "Methods  #methods\n",
+            "  ├─ Preparation  #preparation\n",
+            "  │  Prepares the observations that every later step uses.\n",
+            "  │  └─ Clean observations  #clean-observations\n",
+            "  │\n",
+            "  ├─ Fit the model  #fit-the-model\n",
+            "  │  Fits one model per site using the cleaned data.\n",
+            "  │  Depends on #clean-observations\n",
+            "  │\n",
+            "  ├─ Diagnostics  #diagnostics\n",
+            "  │\n",
+            "  ├─ Figure 2  #figure-2\n",
+            "  │  Combines the fitted models into the second figure.\n",
+            "  │  Depends on #fit-the-model\n",
+            "  │\n",
+            "  ├─ Table 1  #table-1\n",
+            "  │  Depends on #fit-the-model\n",
+            "  │\n",
+            "  └─ Main results  #main-results\n",
+            "     Depends on #figure-2, #table-1\n",
+        ),
     );
-    assert_eq!(
-        description("#fit-the-model"),
-        "Fits one model per site using the cleaned data."
-    );
-    assert_eq!(
-        description("#figure-2"),
-        "Combines the fitted models into the second figure."
-    );
-    assert_eq!(description("#table-1"), "");
 }
 
 #[test]
