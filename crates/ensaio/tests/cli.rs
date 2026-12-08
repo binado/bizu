@@ -123,9 +123,50 @@ fn list_wraps_at_terminal_width_and_repeats_guides() {
         "## 性能レポートを確認するためのテスト {#diagnostics}",
     );
     let dir = fixture(&paper);
+    let listing = list_in_pty(&dir, 32);
+    assert!(
+        listing
+            .lines()
+            .all(|line| textwrap::core::display_width(line) <= 32),
+        "{listing}",
+    );
+    for lines in [
+        "  │  └─ Clean observations\n  │     #clean-observations\n  │     methods.md:13",
+        "  │  Fits one model per site\n  │  using the cleaned data.",
+        "  │  Depends on\n  │  #clean-observations",
+        "  ├─ 性能レポートを確認するため\n  │  のテスト  #diagnostics",
+    ] {
+        assert!(listing.contains(lines), "{listing}");
+    }
+}
+
+#[test]
+fn list_keeps_fragments_whole_when_wrapping() {
+    let dir = fixture(PAPER);
+    let listing = list_in_pty(&dir, 14);
+    for token in ["#clean-observations", "methods.md:13"] {
+        assert!(listing.contains(token), "{listing}");
+    }
+}
+
+#[test]
+fn list_exits_quietly_when_stdout_is_closed() {
+    let dir = fixture(PAPER);
+    let mut child = command(dir.path(), &["list", "methods.md"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+fn list_in_pty(dir: &TempDir, columns: u16) -> String {
     let size = Winsize {
         ws_row: 40,
-        ws_col: 32,
+        ws_col: columns,
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
@@ -142,21 +183,7 @@ fn list_wraps_at_terminal_width_and_repeats_guides() {
         assert_eq!(error.raw_os_error(), Some(nix::libc::EIO));
     }
     success(child.wait_with_output().unwrap());
-    let listing = listing.replace("\r\n", "\n");
-    assert!(
-        listing
-            .lines()
-            .all(|line| textwrap::core::display_width(line) <= 32),
-        "{listing}",
-    );
-    for lines in [
-        "  │  └─ Clean observations\n  │     #clean-observations\n  │     methods.md:13",
-        "  │  Fits one model per site\n  │  using the cleaned data.",
-        "  │  Depends on\n  │  #clean-observations",
-        "  ├─ 性能レポートを確認するため\n  │  のテスト  #diagnostics",
-    ] {
-        assert!(listing.contains(lines), "{listing}");
-    }
+    listing.replace("\r\n", "\n")
 }
 
 #[test]

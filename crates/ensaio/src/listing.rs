@@ -7,20 +7,23 @@ use std::{
     borrow::Cow,
     env,
     io::{self, IsTerminal, Write},
+    ops::Range,
 };
 use textwrap::{Options, WordSplitter, core::display_width};
 
 pub fn list(book: &Runbook, plan: &Plan, path: &str, options: &ListOptions) -> Result<()> {
     let tree = TaskTree::new(book, plan, options.depth.unwrap_or(usize::MAX));
     let location_path = options.verbose.then_some(path);
-    if options.json {
-        let mut stdout = io::stdout().lock();
-        serde_json::to_writer_pretty(&mut stdout, &tree.json_children(tree.root(), location_path))?;
-        writeln!(stdout)?;
+    let written = if options.json {
+        let json = serde_json::to_string_pretty(&tree.json_children(tree.root(), location_path))?;
+        writeln!(io::stdout().lock(), "{json}")
     } else {
-        print_tree(&tree, location_path);
+        print_tree(&tree, location_path, &mut io::stdout().lock())
+    };
+    match written {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        written => Ok(written?),
     }
-    Ok(())
 }
 
 struct TaskTree<'a> {
@@ -81,7 +84,11 @@ fn dependencies(section: &Section) -> Vec<String> {
     section.dependencies().map(|id| format!("#{id}")).collect()
 }
 
-fn print_tree(tree: &TaskTree<'_>, location_path: Option<&str>) {
+fn print_tree(
+    tree: &TaskTree<'_>,
+    location_path: Option<&str>,
+    out: &mut impl Write,
+) -> io::Result<()> {
     let stdout = io::stdout();
     let terminal = stdout.is_terminal();
     let width = terminal
@@ -114,9 +121,9 @@ fn print_tree(tree: &TaskTree<'_>, location_path: Option<&str>) {
         };
         if siblings.first() != Some(&index) {
             if parent == root {
-                println!();
+                writeln!(out)?;
             } else {
-                println!("{dim}{prefix}│{reset}");
+                writeln!(out, "{dim}{prefix}│{reset}")?;
             }
         }
 
@@ -129,21 +136,24 @@ fn print_tree(tree: &TaskTree<'_>, location_path: Option<&str>) {
             .unwrap_or_default();
         let target = format!("  #{id}{location}");
         output.line(
+            out,
             &title_prefix,
             title_continuation,
             &[(highlight, section.title()), (dim, &target)],
-        );
+        )?;
 
         if let Some(text) = section.description() {
             output.line(
+                out,
                 &detail_prefix,
                 &detail_prefix,
                 &[("", description::first_sentence(text))],
-            );
+            )?;
         }
         let dependencies = dependencies(section);
         if !dependencies.is_empty() {
             output.line(
+                out,
                 &detail_prefix,
                 &detail_prefix,
                 &[
@@ -151,10 +161,11 @@ fn print_tree(tree: &TaskTree<'_>, location_path: Option<&str>) {
                     ("", " "),
                     (dim, &dependencies.join(", ")),
                 ],
-            );
+            )?;
         }
         prefixes[index] = detail_prefix;
     }
+    Ok(())
 }
 
 struct ListOutput {
@@ -164,27 +175,20 @@ struct ListOutput {
 }
 
 impl ListOutput {
-    fn line(&self, prefix: &str, continuation: &str, parts: &[(&str, &str)]) {
+    fn line(
+        &self,
+        out: &mut impl Write,
+        prefix: &str,
+        continuation: &str,
+        parts: &[(&str, &str)],
+    ) -> io::Result<()> {
         let text: String = parts.iter().map(|(_, text)| *text).collect();
         let content_width = self
             .width
             .and_then(|columns| columns.checked_sub(display_width(prefix)));
-        let lines = match content_width {
-            Some(width) if width >= 2 => textwrap::wrap(
-                &text,
-                Options::new(width).word_splitter(WordSplitter::NoHyphenation),
-            ),
-            _ => vec![Cow::Borrowed(text.as_str())],
-        };
-        let mut consumed = 0;
-        for (index, line) in lines.iter().enumerate() {
-            let start = consumed
-                + text[consumed..]
-                    .find(line.as_ref())
-                    .expect("wrapping preserves the text");
-            let end = start + line.len();
-            consumed = end;
-
+        for (index, Range { start, end }) in
+            wrapped_ranges(&text, content_width).into_iter().enumerate()
+        {
             let guide = if index == 0 { prefix } else { continuation };
             let mut rendered = format!("{}{guide}{}", self.dim, self.reset);
             let mut part_start = 0;
@@ -201,7 +205,33 @@ impl ListOutput {
                 }
                 part_start = part_end;
             }
-            println!("{rendered}");
+            writeln!(out, "{rendered}")?;
         }
+        Ok(())
     }
+}
+
+/// Byte ranges of `text` for each wrapped line. Words longer than `width` stay
+/// whole so fragments remain copyable. Falls back to a single unwrapped line
+/// when no width applies or the wrapper did not return slices of `text`.
+fn wrapped_ranges(text: &str, width: Option<usize>) -> Vec<Range<usize>> {
+    let unwrapped = std::iter::once(0..text.len()).collect::<Vec<_>>();
+    let Some(width) = width.filter(|&width| width >= 2) else {
+        return unwrapped;
+    };
+    let options = Options::new(width)
+        .word_splitter(WordSplitter::NoHyphenation)
+        .break_words(false);
+    textwrap::wrap(text, options)
+        .iter()
+        .map(|line| match line {
+            Cow::Borrowed(slice) => {
+                let start = (slice.as_ptr() as usize).checked_sub(text.as_ptr() as usize)?;
+                let end = start + slice.len();
+                text.get(start..end).map(|_| start..end)
+            }
+            Cow::Owned(_) => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or(unwrapped)
 }
