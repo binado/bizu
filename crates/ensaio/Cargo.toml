@@ -14,7 +14,10 @@ clap.workspace = true
 ensaio-dag.workspace = true
 ensaio-exec.workspace = true
 nix.workspace = true
+rustix = { version = "1", features = ["termios"] }
+serde_json.workspace = true
 tempfile.workspace = true
+textwrap = { version = "0.16", default-features = false, features = ["unicode-linebreak", "unicode-width"] }
 tokio.workspace = true
 vai-api.workspace = true
 vai-daemon.workspace = true

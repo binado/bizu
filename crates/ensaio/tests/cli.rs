@@ -1,7 +1,10 @@
+use nix::pty::{Winsize, openpty};
+use serde_json::{Value, json};
 use std::{
     fs,
+    io::Read,
     path::Path,
-    process::{Command, Output},
+    process::{Child, Command, Output, Stdio},
 };
 use tempfile::TempDir;
 
@@ -31,25 +34,156 @@ fn ens(dir: &TempDir, args: &[&str]) -> String {
 }
 
 #[test]
-fn list_ends_each_row_with_the_first_sentence_of_the_description() {
+fn list_shows_nested_headings_with_summaries_and_direct_dependencies() {
     let dir = fixture(PAPER);
-    let listing = ens(&dir, &["list", "methods.md"]);
-    let rows: Vec<Vec<&str>> = listing.lines().map(|l| l.split('\t').collect()).collect();
-    assert!(rows.iter().all(|row| row.len() == 4));
-    let description = |id: &str| rows.iter().find(|row| row[0] == id).unwrap()[3];
     assert_eq!(
-        description("#preparation"),
-        "Prepares the observations that every later step uses."
+        ens(&dir, &["list", "methods.md"]),
+        concat!(
+            "Methods  #methods\n",
+            "  ├─ Preparation  #preparation\n",
+            "  │  Prepares the observations that every later step uses.\n",
+            "  │  └─ Clean observations  #clean-observations\n",
+            "  │\n",
+            "  ├─ Fit the model  #fit-the-model\n",
+            "  │  Fits one model per site using the cleaned data.\n",
+            "  │  Depends on #clean-observations\n",
+            "  │\n",
+            "  ├─ Diagnostics  #diagnostics\n",
+            "  │\n",
+            "  ├─ Figure 2  #figure-2\n",
+            "  │  Combines the fitted models into the second figure.\n",
+            "  │  Depends on #fit-the-model\n",
+            "  │\n",
+            "  ├─ Table 1  #table-1\n",
+            "  │  Depends on #fit-the-model\n",
+            "  │\n",
+            "  └─ Main results  #main-results\n",
+            "     Depends on #figure-2, #table-1\n",
+        ),
+    );
+}
+
+#[test]
+fn list_limits_heading_depth_and_keeps_dependency_references() {
+    let dir = fixture(PAPER);
+    assert_eq!(
+        ens(&dir, &["list", "methods.md", "-d", "0"]),
+        "Methods  #methods\n",
+    );
+    let listing = ens(&dir, &["list", "methods.md", "--depth", "1"]);
+    assert!(listing.contains("  ├─ Preparation  #preparation\n"));
+    assert!(!listing.contains("Clean observations  #clean-observations"));
+    assert!(listing.contains("  │  Depends on #clean-observations\n"));
+    assert!(listing.contains("  └─ Main results  #main-results\n"));
+}
+
+#[test]
+fn list_json_preserves_hierarchy_and_respects_depth_and_verbose() {
+    let dir = fixture(PAPER);
+    let output = ens(&dir, &["list", "methods.md", "--json"]);
+    let tree: Value = serde_json::from_str(&output).unwrap();
+    let methods = &tree[0];
+    let children = methods["children"].as_array().unwrap();
+    assert_eq!(methods["fragment"], "#methods");
+    assert!(methods.get("location").is_none());
+    assert_eq!(
+        children[0]["children"][0]["fragment"],
+        "#clean-observations"
     );
     assert_eq!(
-        description("#fit-the-model"),
-        "Fits one model per site using the cleaned data."
+        children[1],
+        json!({
+            "title": "Fit the model",
+            "fragment": "#fit-the-model",
+            "description": "Fits one model per site using the cleaned data.",
+            "dependencies": ["#clean-observations"],
+            "children": [],
+        }),
     );
+
+    let output = ens(&dir, &["list", "methods.md", "--json", "-v", "-d", "0"]);
+    let tree: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(
-        description("#figure-2"),
-        "Combines the fitted models into the second figure."
+        tree,
+        json!([{
+            "title": "Methods",
+            "fragment": "#methods",
+            "description": null,
+            "dependencies": [],
+            "children": [],
+            "location": {"path": "methods.md", "line": 7},
+        }]),
     );
-    assert_eq!(description("#table-1"), "");
+}
+
+#[test]
+fn list_wraps_at_terminal_width_and_repeats_guides() {
+    let paper = PAPER.replace(
+        "## Diagnostics",
+        "## 性能レポートを確認するためのテスト {#diagnostics}",
+    );
+    let dir = fixture(&paper);
+    let listing = list_in_pty(&dir, 32);
+    assert!(
+        listing
+            .lines()
+            .all(|line| textwrap::core::display_width(line) <= 32),
+        "{listing}",
+    );
+    for lines in [
+        "  │  └─ Clean observations\n  │     #clean-observations\n  │     methods.md:13",
+        "  │  Fits one model per site\n  │  using the cleaned data.",
+        "  │  Depends on\n  │  #clean-observations",
+        "  ├─ 性能レポートを確認するため\n  │  のテスト  #diagnostics",
+    ] {
+        assert!(listing.contains(lines), "{listing}");
+    }
+}
+
+#[test]
+fn list_keeps_fragments_whole_when_wrapping() {
+    let dir = fixture(PAPER);
+    let listing = list_in_pty(&dir, 14);
+    for token in ["#clean-observations", "methods.md:13"] {
+        assert!(listing.contains(token), "{listing}");
+    }
+}
+
+#[test]
+fn list_exits_quietly_when_stdout_is_closed() {
+    let dir = fixture(PAPER);
+    let mut child = command(dir.path(), &["list", "methods.md"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+fn list_in_pty(dir: &TempDir, columns: u16) -> String {
+    let size = Winsize {
+        ws_row: 40,
+        ws_col: columns,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    let pty = openpty(&size, None).unwrap();
+    let child = command(dir.path(), &["list", "methods.md", "-v"])
+        .env("NO_COLOR", "1")
+        .stdout(pty.slave)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut listing = String::new();
+    if let Err(error) = fs::File::from(pty.master).read_to_string(&mut listing) {
+        assert_eq!(error.raw_os_error(), Some(nix::libc::EIO));
+    }
+    success(child.wait_with_output().unwrap());
+    listing.replace("\r\n", "\n")
 }
 
 #[test]
@@ -173,8 +307,6 @@ fn interrupt_kills_descendants() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(!dir.path().join("survived").exists());
 }
-
-use std::process::{Child, Stdio};
 
 fn spawn(daemon: &Daemon, dir: &TempDir, target: &str) -> Child {
     daemon

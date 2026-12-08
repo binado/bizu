@@ -26,7 +26,11 @@ ens plan 'methods.md#figure-2'
 ens run 'methods.md#main-results' --set MIN_COVERAGE=0.90
 ```
 
-`ens list` prints each selectable heading with its location and the first sentence of its description. `ens help 'methods.md#heading'` prints the heading's full description and its dependencies. Without a fragment, `ens help` behaves like `ens list`.
+`ens list` shows each selectable heading with its fragment, the first sentence of its description, and its direct dependencies. Tree guides follow the Markdown heading hierarchy. In a terminal, titles are highlighted and long lines wrap with their guides. Use `ens list methods.md --verbose` (or `-v`) to show the file and line for each heading. `ens help 'methods.md#heading'` prints the heading's full description and its dependencies. Without a fragment, `ens help` behaves like `ens list`.
+
+Use `ens list methods.md --depth 1` (or `-d 1`) to show top-level headings and their immediate children. Top-level headings are at depth zero, and the default shows all levels. The depth limit applies to headings in the tree. Direct dependencies can still point to headings below the limit.
+
+Use `ens list methods.md --json` for a JSON array of top-level headings. Each object has a `title`, `fragment`, `description` (a first-sentence summary or `null`), `dependencies` (an array of fragments), and `children` (an array of nested headings). `--depth` also applies to JSON, and `--verbose` adds a `location` object with `path` and `line`.
 
 A file target runs the whole document. A heading target runs its selected jobs and their prerequisites. Each invocation reruns shared prerequisites once.
 
