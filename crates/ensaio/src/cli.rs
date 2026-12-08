@@ -17,8 +17,8 @@ pub enum Action {
     List {
         document: String,
         /// Show the source file and line for each heading.
-        #[arg(long)]
-        locations: bool,
+        #[arg(short, long)]
+        verbose: bool,
     },
     /// Describe a heading: its description, dependencies and declared outputs.
     Help(Target),

@@ -121,7 +121,7 @@ fn main() -> Result<ExitCode> {
     let book = parse(&text).with_context(|| path.to_owned())?;
     let plan = plan(&book, fragment, &overrides).with_context(|| path.to_owned())?;
     match action {
-        Action::List { locations, .. } => list(&book, &plan, locations.then_some(path)),
+        Action::List { verbose, .. } => list(&book, &plan, verbose.then_some(path)),
         Action::Help(_) => match fragment {
             Some(id) => help(&book, id),
             None => list(&book, &plan, None),

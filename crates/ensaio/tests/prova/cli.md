@@ -65,7 +65,7 @@ Figure 2  #figure
 ## List can include source locations
 
 ```console
-$ ens list methods.md --locations
+$ ens list methods.md --verbose
 ```
 
 `stdout`:
