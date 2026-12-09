@@ -290,6 +290,7 @@ fn fences_run_in_order_in_fresh_shells() {
 }
 
 #[test]
+#[allow(clippy::cast_possible_wrap)] // `pid_t` is `i32`; `Child::id` is that process id as `u32`
 fn interrupt_kills_descendants() {
     use nix::{
         sys::signal::{Signal, kill},
@@ -421,6 +422,7 @@ fn shared_fit_releases_both_consumers_only_after_success() {
 }
 
 #[test]
+#[allow(clippy::cast_possible_wrap)] // `pid_t` is `i32`; `Child::id` is that process id as `u32`
 fn interrupt_stops_active_jobs_and_cancels_queued_ones() {
     use nix::{
         sys::signal::{Signal, kill},

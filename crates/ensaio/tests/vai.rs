@@ -75,6 +75,7 @@ fn a_failed_job_skips_its_dependents() {
 }
 
 #[test]
+#[allow(clippy::cast_possible_wrap)] // `pid_t` is `i32`; `Child::id` is that process id as `u32`
 fn a_termination_signal_cancels_the_job() {
     let daemon = Daemon::start(1);
     let dir = fixture("# Slow\n\n```sh\ntouch ready\nsleep 30\n```\n");
@@ -172,7 +173,7 @@ fn a_missing_required_command_submits_nothing() {
         stderr.contains("missing required commands: ensaio-no-such-tool, ./bin/tool, tool\n"),
         "{stderr}"
     );
-    assert!(daemon.jobs().is_empty());
+    assert_eq!(daemon.jobs(), [] as [(String, JobState); 0]);
 
     // A relative PATH entry is taken from the document directory, where jobs run, even when
     // `ens` runs elsewhere.

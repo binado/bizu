@@ -76,6 +76,8 @@ impl ProcessGroup {
         }
     }
 
+    // `pid_t` is `i32`; `Child::id` is that process id as `u32`.
+    #[allow(clippy::cast_possible_wrap)]
     fn group(&self) -> Pid {
         Pid::from_raw(self.child.id() as i32)
     }

@@ -40,7 +40,7 @@ exit 3
 fn successful_job_stops_background_process() {
     let daemon = Daemon::start(1);
     let dir = fixture(
-        r#"# A
+        r"# A
 
 ```sh
 echo foreground > result
@@ -53,7 +53,7 @@ echo finished
 ) &
 while test ! -e ready; do sleep 0.02; done
 ```
-"#,
+",
     );
     let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));

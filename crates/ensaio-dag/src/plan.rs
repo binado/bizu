@@ -162,6 +162,8 @@ impl Graph<'_> {
 }
 
 /// Validate the entire document, then select the target and its transitive prerequisites.
+#[allow(clippy::too_many_lines)] // splitting the selection walk is a larger refactor
+#[allow(clippy::assigning_clones)] // the override replaces the stored string; `clone_from` only changes allocation
 pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Result<Plan, Error> {
     let mut params = book.params.clone();
     for (name, value) in overrides {

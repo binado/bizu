@@ -9,7 +9,7 @@ use common::{Daemon, fixture, text};
 
 const READ: &str = "# Read input\n```sh\ntest ! -t 0\ntest -z \"$(cat)\"\n```\n";
 
-fn assert_success(out: Output) {
+fn assert_success(out: &Output) {
     assert!(out.status.success(), "{}", text(&out.stderr));
 }
 
@@ -19,7 +19,7 @@ fn fences_receive_eof_when_ens_stdin_is_a_terminal() {
     let dir = fixture(READ);
     let pty = openpty(None, None).unwrap();
     let mut cmd = daemon.run(dir.path(), &["methods.md"]);
-    assert_success(cmd.stdin(pty.slave).output().unwrap());
+    assert_success(&cmd.stdin(pty.slave).output().unwrap());
 }
 
 #[test]
@@ -30,5 +30,5 @@ fn fences_receive_eof_when_ens_stdin_is_piped() {
     writer.write_all(b"piped input\n").unwrap();
     drop(writer);
     let mut cmd = daemon.run(dir.path(), &["methods.md"]);
-    assert_success(cmd.stdin(input).output().unwrap());
+    assert_success(&cmd.stdin(input).output().unwrap());
 }

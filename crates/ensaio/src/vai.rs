@@ -100,6 +100,8 @@ impl Vai {
         };
         // Like a local step, a job leaves nothing running in its process group.
         if let Some(process) = record.process() {
+            // `pid_t` is `i32`; the job record stores that process id as `u32`.
+            #[allow(clippy::cast_possible_wrap)]
             let _ = killpg(Pid::from_raw(process.pid() as i32), Signal::SIGKILL);
         }
         if cancelled {

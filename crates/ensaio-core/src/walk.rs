@@ -146,7 +146,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
     }
 }
 
-impl<'g, T, E: From<Unclaimed>> Grammar<'g, T, E> {
+impl<T, E: From<Unclaimed>> Grammar<'_, T, E> {
     /// Report every fence and label that no pattern claims.
     pub fn strict(mut self) -> Self {
         self.strict = Some(E::from);
@@ -168,6 +168,8 @@ pub enum Event<T> {
 impl Document<'_> {
     /// Match every direct child of every section against a grammar. The walk keeps going after
     /// an error, so it reports every one.
+    // `pop` follows a check that the ancestor stack is non-empty.
+    #[allow(clippy::missing_panics_doc)]
     pub fn walk<T, E>(
         &self,
         grammar: &Grammar<'_, T, E>,

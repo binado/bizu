@@ -14,6 +14,7 @@ use interrupt::Interrupt;
 use std::{
     collections::BTreeSet,
     ffi::OsString,
+    fmt::Write as _,
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
@@ -89,10 +90,11 @@ fn driver(commands: &[Vec<OsString>], names: &[&str]) -> (String, Vec<OsString>)
                 format!("\"${{{}}}\"", args.len())
             })
             .collect();
-        script.push_str(&format!(
-            "{} || {{ rc=$?; printf '%s failed\\n' \"${{{name}}}\" >&2; exit \"$rc\"; }}\n",
+        let _ = writeln!(
+            script,
+            "{} || {{ rc=$?; printf '%s failed\\n' \"${{{name}}}\" >&2; exit \"$rc\"; }}",
             words.join(" ")
-        ));
+        );
     }
     (script, args)
 }
@@ -133,9 +135,9 @@ impl Step {
             }
         }
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let (script, args) = driver(&lines, &names);
+        let (script, positional) = driver(&lines, &names);
         let mut argv: Vec<OsString> = vec!["-c".into(), script.into(), "ensaio".into()];
-        argv.extend(args);
+        argv.extend(positional);
         Ok(("/bin/sh".into(), argv))
     }
 }
@@ -221,7 +223,7 @@ impl Runner {
             }
             Ended::Exited(status) => status_with_streams(status, &streams)?,
         };
-        let mut streams = streams.into_iter().map(|s| s.unwrap_or_default());
+        let mut streams = streams.into_iter().map(Result::unwrap_or_default);
         Ok(Finished {
             status,
             stdout: streams.next().unwrap_or_default(),
@@ -234,6 +236,8 @@ impl Runner {
     /// prepare and check each step. `finished` runs on the calling thread as each step ends.
     /// After a step fails, no further step starts. The result holds `None` for steps that
     /// never started.
+    // The `expect`s are scheduler failures, not part of the caller's contract.
+    #[allow(clippy::missing_panics_doc)]
     pub fn run<E: Send>(
         &self,
         steps: &[Step],

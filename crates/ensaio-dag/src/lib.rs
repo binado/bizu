@@ -249,6 +249,7 @@ fn scope(doc: &Document, root: Option<&HeadingId>) -> Result<BTreeMap<SectionId,
 
 /// Read top-level method sections. Fences in languages without an interpreter, `skip=true`
 /// fences, and everything outside the `root` heading are documentation.
+#[allow(clippy::too_many_lines)] // the document walk is one pass; splitting it is a larger refactor
 pub fn parse(text: &str) -> Result<Runbook, Error> {
     let doc = Document::parse(text);
     let line = |span: Span| Line(doc.line(span.start()));

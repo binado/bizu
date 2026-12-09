@@ -410,6 +410,8 @@ fn list(element: &[Token], ordered: bool) -> List {
     while !rest.is_empty() {
         let item = take(&mut rest);
         let mut content = inner(item);
+        // A paragraph item and a tight item are different shapes, not one pattern.
+        #[allow(clippy::single_match_else)]
         let line = match content.first() {
             Some((Event::Start(Tag::Paragraph), _)) => inner(take(&mut content)),
             _ => {
@@ -466,6 +468,8 @@ fn label(text: &str, element: &[Token]) -> Option<Label> {
 }
 
 impl<'src> Document<'src> {
+    // `expect` guards the root section, which this function never closes.
+    #[allow(clippy::missing_panics_doc)]
     pub fn parse(text: &'src str) -> Self {
         let (frontmatter, body_start) = match frontmatter::split(text) {
             Some((frontmatter, end)) => (Some(frontmatter), end),
