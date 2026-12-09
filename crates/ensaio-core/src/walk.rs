@@ -89,6 +89,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
     /// # Panics
     ///
     /// Panics if another handler already claims `lang`.
+    #[must_use]
     pub fn fence(mut self, lang: &str, handler: impl Fn(&Fence) -> Result<T, E> + 'g) -> Self {
         let previous = self.fences.insert(lang.to_owned(), Box::new(handler));
         assert!(previous.is_none(), "two patterns claim `{lang}` fences");
@@ -100,6 +101,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
     /// # Panics
     ///
     /// Panics if `label` does not end with a colon or another handler already claims it.
+    #[must_use]
     pub fn label(mut self, label: &str, handler: impl Fn(&Annotated) -> Result<T, E> + 'g) -> Self {
         let previous = self.labels.insert(Label::parse(label), Box::new(handler));
         assert!(previous.is_none(), "two patterns claim the label {label}");
@@ -112,6 +114,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
     /// # Panics
     ///
     /// Panics if the grammar already has a code-label predicate.
+    #[must_use]
     pub fn code_labels(
         mut self,
         predicate: impl Fn(&str) -> bool + 'g,
@@ -127,6 +130,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
 
     /// Claim nodes without producing a match. A label that is ignored or not claimed is prose,
     /// and the block after it is walked on its own.
+    #[must_use]
     pub fn ignore(mut self, pattern: Pattern) -> Self {
         self.ignored.push(pattern);
         self
@@ -148,6 +152,7 @@ impl<'g, T, E> Grammar<'g, T, E> {
 
 impl<T, E: From<Unclaimed>> Grammar<'_, T, E> {
     /// Report every fence and label that no pattern claims.
+    #[must_use]
     pub fn strict(mut self) -> Self {
         self.strict = Some(E::from);
         self

@@ -32,8 +32,7 @@ vai-daemon = "0.3.1"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-# Getters and builders: adding `#[must_use]` is a public-API choice.
+# Getters: adding `#[must_use]` is a public-API choice.
 must_use_candidate = "allow"
-return_self_not_must_use = "allow"
 # `# Errors` sections need a project-wide documentation decision.
 missing_errors_doc = "allow"

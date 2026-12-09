@@ -26,6 +26,7 @@ impl Interpreter {
     }
 
     /// Name script files with this extension, for tools that require one.
+    #[must_use]
     pub fn extension(mut self, extension: impl Into<String>) -> Self {
         self.extension = Some(extension.into());
         self
@@ -103,27 +104,32 @@ impl Step {
         }
     }
 
+    #[must_use]
     pub fn command(mut self, command: Cmd) -> Self {
         self.commands.push(command);
         self
     }
 
+    #[must_use]
     pub fn env(mut self, env: Env) -> Self {
         self.env = env;
         self
     }
 
+    #[must_use]
     pub fn stdin(mut self, stdin: Stdin) -> Self {
         self.stdin = stdin;
         self
     }
 
+    #[must_use]
     pub fn output(mut self, output: Output) -> Self {
         self.output = output;
         self
     }
 
     /// Stop the step's process group after this long, as for an interrupt.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
         self

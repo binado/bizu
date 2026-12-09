@@ -147,12 +147,14 @@ impl Runner {
         Self::default()
     }
 
+    #[must_use]
     pub fn jobs(mut self, jobs: NonZeroUsize) -> Self {
         self.jobs = jobs;
         self
     }
 
     /// Write script files below this directory instead of the system temporary directory.
+    #[must_use]
     pub fn scratch(mut self, dir: impl Into<PathBuf>) -> Self {
         self.scratch = Some(dir.into());
         self
