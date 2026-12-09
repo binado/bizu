@@ -28,3 +28,6 @@ thiserror = "2"
 tokio = { version = "1.47", default-features = false, features = ["rt"] }
 vai-api = "0.3.1"
 vai-daemon = "0.3.1"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
