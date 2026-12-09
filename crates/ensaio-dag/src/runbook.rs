@@ -87,7 +87,7 @@ impl Section {
         self.line
     }
 
-    /// The parent heading's index in [Runbook::sections].
+    /// The parent heading's index in [`Runbook::sections`].
     pub fn parent_index(&self) -> Option<usize> {
         self.parent
     }

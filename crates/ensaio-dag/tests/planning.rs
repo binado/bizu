@@ -87,7 +87,7 @@ fn nested_targets_duplicates_and_order() {
             if target == "final" {
                 assert_eq!(edges, [("other", "final"), ("sample-1", "final")]);
             } else {
-                assert!(edges.is_empty());
+                assert_eq!(edges, [] as [(&str, &str); 0]);
             }
         }
     }
@@ -250,7 +250,7 @@ fn frontmatter_settings() {
     )
     .unwrap();
     assert_eq!(p.job(p.jobs().next().unwrap().0).cpus.get(), 1);
-    assert!(p.requires().is_empty());
+    assert_eq!(p.requires(), [] as [String; 0]);
 }
 
 #[test]

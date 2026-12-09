@@ -58,7 +58,7 @@ fn main() -> Result<ExitCode> {
         Action::List { options, .. } => list(&book, &plan, path, options)?,
         Action::Help(_) => match fragment {
             Some(id) => help(&book, id),
-            None => list(&book, &plan, path, &Default::default())?,
+            None => list(&book, &plan, path, &cli::ListOptions::default())?,
         },
         Action::Plan(_) => {
             for (k, v) in plan.params() {

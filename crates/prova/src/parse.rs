@@ -246,6 +246,7 @@ fn finish(
 }
 
 /// Reads a fixture file into runnable tests.
+#[allow(clippy::too_many_lines)] // the section walk is one state machine; splitting it is a larger refactor
 pub(crate) fn parse(file_name: &str, text: &str, program: &str) -> Result<Vec<Test>, ParseError> {
     let doc = Document::parse(text);
     let grammar = Grammar::<Item, Fault>::new()
@@ -323,7 +324,7 @@ pub(crate) fn parse(file_name: &str, text: &str, program: &str) -> Result<Vec<Te
                 };
                 let done = stack.pop().expect("headed sections exit in order");
                 match finish(file_name, &stack, done, heading.span()) {
-                    Ok(test) => tests.extend(test),
+                    Ok(built) => tests.extend(built),
                     Err(f) => faults.push(f),
                 }
             }
@@ -393,16 +394,16 @@ mod tests {
         let text = "# A\n\n## B\n\n`x/a.toml`:\n\n```toml\nk = 1\n```\n\n```console\n$ FOO='a b' knf x/a.toml -i\n? 1\n```\n\n`stderr`:\n\n```text\nboom\n```\n";
         let tests = parse("t.md", text, "knf").unwrap();
         assert_eq!(tests.len(), 1);
-        let test = &tests[0];
-        assert_eq!(test.name, "t.md - A - B");
-        assert_eq!(test.line, 3);
-        assert_eq!(test.files[0].path, "x/a.toml");
-        assert_eq!(test.files[0].contents, "k = 1\n");
-        assert_eq!(test.invocation.env, [("FOO".into(), "a b".into())]);
-        assert_eq!(test.invocation.args, ["x/a.toml", "-i"]);
-        assert_eq!(test.invocation.exit_code, 1);
-        assert!(test.stdout.is_none());
-        let stderr = test.stderr.as_ref().unwrap();
+        let built = &tests[0];
+        assert_eq!(built.name, "t.md - A - B");
+        assert_eq!(built.line, 3);
+        assert_eq!(built.files[0].path, "x/a.toml");
+        assert_eq!(built.files[0].contents, "k = 1\n");
+        assert_eq!(built.invocation.env, [("FOO".into(), "a b".into())]);
+        assert_eq!(built.invocation.args, ["x/a.toml", "-i"]);
+        assert_eq!(built.invocation.exit_code, 1);
+        assert!(built.stdout.is_none());
+        let stderr = built.stderr.as_ref().unwrap();
         assert_eq!(stderr.body, "boom\n");
         assert_eq!(&text[stderr.fence.range()], "```text\nboom\n```");
     }

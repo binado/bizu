@@ -53,6 +53,8 @@ impl Attrs {
             if !valid_key(key) {
                 return Err(malformed());
             }
+            // Quoted and bare values are the two cases; `if let` would bury the bare arm.
+            #[allow(clippy::single_match_else)]
             let (value, after) = match tail.strip_prefix('"') {
                 Some(quoted) => {
                     let mut value = String::new();

@@ -19,6 +19,7 @@ impl Diagnostic {
     }
 
     /// Point at a related span, such as an earlier declaration that conflicts.
+    #[must_use]
     pub fn with_label(mut self, span: Span, message: impl Into<String>) -> Self {
         self.labels.push((span, message.into()));
         self

@@ -90,7 +90,7 @@ pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
         |i, _| check(vai.run(&steps[i], all[i].id.as_str(), all[i].cpus, &state, &runner)?),
         |i, result| match result {
             Ok(finished) if finished.status == Status::Interrupted => {
-                report(format_args!("interrupted {}", all[i].id))
+                report(format_args!("interrupted {}", all[i].id));
             }
             Ok(_) => (),
             Err(e) => report(format_args!("job {}: {e:#}", all[i].id)),

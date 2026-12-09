@@ -30,12 +30,16 @@ impl Interrupt {
         Ok(interrupt)
     }
 
+    // Signal numbers are small and non-negative; the hook stores them in an `AtomicUsize`.
+    #[allow(clippy::cast_sign_loss)]
     fn watch(&self, signal: Signal) -> io::Result<()> {
         let number = signal as i32;
         signal_hook::flag::register_usize(number, self.signal.clone(), number as usize)?;
         Ok(())
     }
 
+    // The stored value is the signal number recorded above, originally an `i32`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     pub(crate) fn received(&self) -> Option<Signal> {
         match self.signal.load(Ordering::SeqCst) {
             0 => None,
