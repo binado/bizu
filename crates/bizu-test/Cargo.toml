@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 bizu-core.workspace = true
 bizu-exec.workspace = true
+libtest-mimic.workspace = true
 shlex.workspace = true
 similar.workspace = true
 tempfile.workspace = true

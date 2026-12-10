@@ -27,7 +27,6 @@ vai-daemon.workspace = true
 
 [dev-dependencies]
 nix = { workspace = true, features = ["term"] }
-datatest-stable.workspace = true
 bizu-test.workspace = true
 
 [[test]]
