@@ -1,5 +1,6 @@
 //! How a document spells each semantic role, set under `bizu.markers`.
 use crate::{RESERVED, error::ErrorKind};
+use bizu_core::{Document, Node};
 use serde::Deserialize;
 use std::fmt;
 
@@ -62,12 +63,7 @@ impl MarkerSettings {
         };
         for marker in [&markers.depends, &markers.config] {
             let valid = match marker {
-                Marker::Label(label) => {
-                    label.len() > 1
-                        && label.ends_with(':')
-                        && !label.contains('\n')
-                        && !RESERVED.contains(&label.as_str())
-                }
+                Marker::Label(label) => is_label(label) && !RESERVED.contains(&label.as_str()),
                 Marker::Heading(title) => !title.trim().is_empty() && title.trim() == title,
             };
             if !valid {
@@ -79,4 +75,11 @@ impl MarkerSettings {
         }
         Ok(markers)
     }
+}
+
+/// Whether a document can spell `label` as a label paragraph.
+fn is_label(label: &str) -> bool {
+    let doc = Document::parse(label);
+    let nodes: Vec<_> = doc.sections().flat_map(|(_, s)| s.nodes()).collect();
+    matches!(nodes.as_slice(), [Node::Annotated(a)] if a.label().to_string() == label)
 }

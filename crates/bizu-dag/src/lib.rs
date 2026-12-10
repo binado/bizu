@@ -462,9 +462,14 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                 if let Some((heading, marker)) = marker {
                     marker_headings.insert(id, marker);
                     let span = heading.span();
+                    // A label paragraph here is prose that introduces the content.
                     let mut content = section
                         .nodes()
                         .iter()
+                        .filter_map(|n| match n {
+                            Node::Annotated(a) => a.target(),
+                            n => Some(n),
+                        })
                         .filter(|n| !matches!(n, Node::Paragraph(_) | Node::Prose(_)));
                     let target = content.next();
                     if let Some(extra) = content.next() {

@@ -46,7 +46,7 @@ fn the_default_labels_are_prose_once_renamed() {
 #[test]
 fn marker_headings_belong_to_the_section_above() {
     let doc = format!(
-        "---\nbizu:\n  markers:\n    depends: {{heading: Dependencies}}\n    config: {{heading: Parameters}}\n---\n{BODY}# Fit\n```sh\ntrue\n```\n## Dependencies\n\nWhat the fit reads.\n\n- [Data](#data)\n\n## Parameters\n\n```json\n{{\"x\": 1}}\n```\n"
+        "---\nbizu:\n  markers:\n    depends: {{heading: Dependencies}}\n    config: {{heading: Parameters}}\n---\n{BODY}# Fit\n```sh\ntrue\n```\n## Dependencies\n\nWhat the fit reads:\n\n- [Data](#data)\n\n## Parameters\n\nThe values used:\n\n```json\n{{\"x\": 1}}\n```\n"
     );
     let p = planned(&doc);
     assert_eq!(edges(&p), [("data".into(), "fit".into())]);
@@ -64,6 +64,9 @@ fn invalid_markers() {
     for (yaml, expected) in [
         ("{depends: {label: Requires}}", "invalid marker Requires"),
         ("{depends: {label: \"Produces:\"}}", "invalid marker"),
+        ("{depends: {label: \" Requires:\"}}", "invalid marker"),
+        ("{depends: {label: \"Two\\nlines:\"}}", "invalid marker"),
+        ("{depends: {label: \":\"}}", "invalid marker"),
         ("{config: {heading: \" \"}}", "invalid marker"),
         ("{config: {label: \"Depends on:\"}}", "invalid marker"),
         ("{skip: {label: \"Skip:\"}}", "unknown field"),
