@@ -60,13 +60,15 @@ ensaio:
     python: [uv, run, python]
     julia: { argv: [julia, --project], ext: jl }
   cpus: 2
+  join_fences: true
   requires: [uv, julia]
   root: tasks
 ---
 ```
 
 - `params` declares string defaults, which `--set NAME=VALUE` overrides. A value is a string unless YAML reads it as a number, as `true` or `false`, or as null. Quote such values, including ones with leading zeros or underscores such as `0755` and `1_000`. Parameters overlay the inherited environment, including `PATH`. Overrides can affect command lookup and shell behavior.
-- `interpreters` maps a fence language to the command that runs it. Ensaio writes the fence to a file and runs `<argv…> FILE`, in the document directory with the parameters set. Use the mapping form with `ext` for tools that need a file extension, such as `uv run` with inline script metadata (`{ argv: [uv, run], ext: py }`). Key by the fence language, so editors still highlight it. `sh` and `bash` cannot be redefined.
+- `interpreters` maps a fence language to the command that runs it. Ensaio writes the fence to a file and runs `<argv…> FILE`, in the document directory with the parameters set. Consecutive fences of one such language in a section run as one script, so later fences see the state that earlier ones left, even with prose or `skip=true` fences between them. A fence that runs in another language, or a fence marked `fresh=true`, ends the run and starts a new script. Set `join_fences: false` to run every fence on its own. Blank lines keep each fence at its distance from the first, so line `n` of the script is document line `L + n` when the first fence opens at line `L`. A fence can run with another language's interpreter with `interpreter=NAME`, such as `python interpreter=plain` with `plain: [python]` declared. The fence keeps its language for highlighting, and it joins only with neighbours that use the same interpreter. Use the mapping form with `ext` for tools that need a file extension, such as `uv run` with inline script metadata (`{ argv: [uv, run], ext: py }`). Key by the fence language, so editors still highlight it. `sh` and `bash` cannot be redefined.
+- `join_fences` is whether consecutive fences of a declared language join into one script, `true` by default (see `interpreters`).
 - `cpus` is how many CPUs each job reserves in vai, 1 by default. A fence can ask for more with `cpus=N` (e.g. `python cpus=8`), and a job reserves the most that any of its fences asks for.
 - `requires` lists commands that must be on `PATH` before `ens run` submits anything. A parameter named `PATH` changes where Ensaio looks. A name with a slash is a path from the document directory.
 - `root` names a heading, by its fragment, whose subtree holds the tasks. Everything outside it is plain Markdown: its fences never run and its labels are prose, which lets a README keep install snippets next to a `# Tasks` section. `ens list` and file targets cover only the root and its subsections, and a `Depends on:` link out of the root is an error.

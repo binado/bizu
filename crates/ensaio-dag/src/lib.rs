@@ -6,7 +6,7 @@ mod runbook;
 pub use ensaio_core::HeadingId;
 pub use error::{Declaration, Error, ErrorKind};
 pub use plan::{Job, JobIndex, Plan, plan};
-pub use runbook::{Block, Line, Params, Runbook, Section, Shell};
+pub use runbook::{Block, Language, Line, Params, Runbook, Section, Shell};
 
 use ensaio_core::{
     Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern,
@@ -47,6 +47,10 @@ struct FenceAttrs {
     #[serde(default)]
     skip: bool,
     cpus: Option<NonZeroU32>,
+    /// Run the fence with the interpreter of this language instead of its own.
+    interpreter: Option<String>,
+    #[serde(default)]
+    fresh: bool,
 }
 
 /// The `ensaio:` frontmatter key.
@@ -57,6 +61,7 @@ struct Settings {
     #[serde(default)]
     interpreters: BTreeMap<String, InterpreterSpec>,
     cpus: Option<NonZeroU32>,
+    join_fences: Option<bool>,
     #[serde(default)]
     requires: Vec<String>,
     root: Option<String>,
@@ -79,8 +84,9 @@ struct ScriptSpec {
 /// What the frontmatter declares for the whole document.
 struct Metadata {
     params: Params,
-    interpreters: BTreeMap<String, Interpreter>,
+    languages: BTreeMap<String, Language>,
     cpus: NonZeroU32,
+    join_fences: bool,
     requires: Vec<String>,
     root: Option<HeadingId>,
 }
@@ -117,12 +123,12 @@ fn metadata(frontmatter: Option<&Frontmatter>) -> Result<Metadata, Error> {
             params.insert(key.to_owned(), val.to_owned());
         }
     }
-    let mut interpreters = BTreeMap::from([
-        ("sh".to_owned(), Shell::Sh.interpreter()),
-        ("bash".to_owned(), Shell::Bash.interpreter()),
+    let mut languages = BTreeMap::from([
+        ("sh".to_owned(), Language::Shell(Shell::Sh)),
+        ("bash".to_owned(), Language::Shell(Shell::Bash)),
     ]);
     for (lang, spec) in settings.interpreters {
-        if interpreters.contains_key(&lang) {
+        if languages.contains_key(&lang) {
             return Err(line.error(ErrorKind::BuiltinInterpreter(lang)));
         }
         if lang.is_empty() || lang.contains(|c: char| c.is_whitespace() || c == '`') {
@@ -143,15 +149,22 @@ fn metadata(frontmatter: Option<&Frontmatter>) -> Result<Metadata, Error> {
             Some(ext) => interpreter.extension(ext),
             None => interpreter,
         };
-        interpreters.insert(lang, interpreter);
+        languages.insert(
+            lang.clone(),
+            Language::Declared {
+                name: lang,
+                interpreter,
+            },
+        );
     }
     if let Some(command) = settings.requires.iter().find(|c| c.trim().is_empty()) {
         return Err(line.error(ErrorKind::InvalidRequirement(format!("{command:?}"))));
     }
     Ok(Metadata {
         params,
-        interpreters,
+        languages,
         cpus: settings.cpus.unwrap_or(NonZeroU32::MIN),
+        join_fences: settings.join_fences.unwrap_or(true),
         requires: settings.requires,
         root: settings.root.map(HeadingId::new),
     })
@@ -255,33 +268,47 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
     let line = |span: Span| Line(doc.line(span.start()));
     let Metadata {
         params,
-        interpreters,
+        languages,
         cpus: default_cpus,
+        join_fences,
         requires,
         root,
     } = metadata(doc.frontmatter())?;
     let scope = scope(&doc, root.as_ref())?;
 
-    let run = |interpreter: Interpreter| {
+    let declared = &languages;
+    let run = |own: &str| {
+        let own = own.to_owned();
         move |fence: &Fence| -> Result<Decl, Fault> {
             let attrs = fence
                 .attrs()
                 .map_err(|e| fence_option(e).at(fence.span()))?;
-            let FenceAttrs { skip, cpus } = attrs
+            let FenceAttrs {
+                skip,
+                cpus,
+                interpreter,
+                fresh,
+            } = attrs
                 .deserialize()
                 .map_err(|e| fence_option(e).at(fence.span()))?;
+            let name = interpreter.unwrap_or_else(|| own.clone());
+            let language = declared
+                .get(&name)
+                .ok_or_else(|| ErrorKind::UnknownInterpreter(name).at(fence.span()))?;
             Ok(Decl::Run((!skip).then(|| Block {
-                interpreter: interpreter.clone(),
+                language: language.clone(),
                 cpus: cpus.unwrap_or(default_cpus),
                 script: fence.body().to_owned(),
                 line: line(fence.span()),
+                last: line(fence.span()),
+                fresh: fresh || !join_fences,
             })))
         }
     };
-    let grammar = interpreters
-        .into_iter()
-        .fold(Grammar::new(), |grammar, (lang, interpreter)| {
-            grammar.fence(&lang, run(interpreter))
+    let grammar = languages
+        .keys()
+        .fold(Grammar::new(), |grammar, lang| {
+            grammar.fence(lang, run(lang))
         })
         .label("Depends on:", |a| {
             items(a, Declaration::DependsOn, &line, dependency).map(Decl::DependsOn)

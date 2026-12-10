@@ -64,6 +64,8 @@ pub enum ErrorKind {
     InvalidFenceOption(String),
     #[error("unknown fence option {0}")]
     UnknownFenceOption(String),
+    #[error("unknown interpreter {0}")]
+    UnknownInterpreter(String),
     #[error("repeated fence option {0}")]
     RepeatedFenceOption(String),
     #[error("run fence needs a heading")]

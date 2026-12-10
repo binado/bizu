@@ -194,3 +194,35 @@ fn a_missing_required_command_submits_nothing() {
         "{stderr}"
     );
 }
+
+#[test]
+fn consecutive_fences_of_a_declared_language_share_one_process() {
+    let daemon = Daemon::start(1);
+    let dir = fixture(
+        r#"---
+ensaio:
+  interpreters:
+    shell: [sh, -eu]
+---
+
+# Fit
+
+```shell
+fit=done
+```
+
+The value carries over to the next fence.
+
+```shell
+echo "$fit"
+```
+
+```sh
+echo "${fit:-unset}"
+```
+"#,
+    );
+    let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "done\nunset\n");
+}

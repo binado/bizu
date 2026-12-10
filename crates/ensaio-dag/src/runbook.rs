@@ -42,13 +42,73 @@ impl Shell {
     }
 }
 
+/// The language of a fence that runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Language {
+    Shell(Shell),
+    /// A language declared under `ensaio.interpreters`. Consecutive fences of one such language
+    /// in a section run as one script.
+    Declared {
+        name: String,
+        interpreter: Interpreter,
+    },
+}
+
+impl Language {
+    pub fn interpreter(&self) -> Interpreter {
+        match self {
+            Self::Shell(shell) => shell.interpreter(),
+            Self::Declared { interpreter, .. } => interpreter.clone(),
+        }
+    }
+}
+
+/// One or more fences that run as one script.
 #[derive(Clone, Debug)]
 pub struct Block {
-    pub interpreter: Interpreter,
-    /// CPUs the fence asks vai to reserve.
+    pub language: Language,
+    /// CPUs the fences ask vai to reserve.
     pub cpus: NonZeroU32,
     pub script: String,
+    /// The opening line of the first fence.
     pub line: Line,
+    /// The opening line of the last fence.
+    pub last: Line,
+    /// Never joined to the block before it.
+    pub fresh: bool,
+}
+
+impl Block {
+    /// Append `next` when both are fences of the same declared language. Blank lines keep each
+    /// fence's lines as far after the first fence as they are in the document, so line `n` of the
+    /// script is document line `line + n`.
+    pub(crate) fn join(&mut self, next: &Self) -> bool {
+        if next.fresh
+            || !matches!(self.language, Language::Declared { .. })
+            || self.language != next.language
+        {
+            return false;
+        }
+        if !self.script.is_empty() && !self.script.ends_with('\n') {
+            self.script.push('\n');
+        }
+        let written = self.script.lines().count();
+        let gap = (next.line.0 - self.line.0).saturating_sub(written);
+        self.script.extend(std::iter::repeat_n('\n', gap));
+        self.script.push_str(&next.script);
+        self.cpus = self.cpus.max(next.cpus);
+        self.last = next.last;
+        true
+    }
+
+    /// How a failure names the block, such as `fence at line 12`.
+    pub fn name(&self) -> String {
+        if self.last == self.line {
+            format!("fence at {}", self.line)
+        } else {
+            format!("fences at {} to {}", self.line, self.last.0)
+        }
+    }
 }
 
 #[derive(Debug)]
