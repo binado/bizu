@@ -10,6 +10,7 @@ rust-version = "1.95"
 [workspace.dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+dagr = "0.1.1"
 datatest-stable = "0.3.3"
 nix = { version = "0.30", features = ["poll", "process", "signal"] }
 pulldown-cmark = { version = "0.13", default-features = false }

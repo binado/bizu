@@ -9,6 +9,7 @@ pub use nix::sys::signal::Signal;
 pub use step::{Cmd, Env, Interpreter, Output, Stdin, Step};
 
 use capture::Reader;
+use dagr::Dag;
 use group::{Ended, ProcessGroup};
 use interrupt::Interrupt;
 use std::{
@@ -233,7 +234,7 @@ impl Runner {
         })
     }
 
-    /// Run steps whose prerequisites, given as `(before, after)` index pairs, have succeeded.
+    /// Run steps whose parents in `dag`, where node `i` is `steps[i]`, have succeeded.
     /// `around` runs on the step's thread and wraps the launch it is handed, so a caller can
     /// prepare and check each step. `finished` runs on the calling thread as each step ends.
     /// After a step fails, no further step starts. The result holds `None` for steps that
@@ -243,7 +244,7 @@ impl Runner {
     pub fn run<E: Send>(
         &self,
         steps: &[Step],
-        edges: &[(usize, usize)],
+        dag: &Dag,
         around: impl Fn(usize, &dyn Fn() -> io::Result<Finished>) -> Result<Finished, E> + Sync,
         mut finished: impl FnMut(usize, &Result<Finished, E>),
     ) -> Vec<Option<Result<Finished, E>>> {
@@ -259,18 +260,13 @@ impl Runner {
                     && !stopped.load(Ordering::SeqCst)
                     && !self.interrupt.is_set()
                 {
-                    let ready = (0..steps.len()).find(|i| {
-                        !started.contains(i)
-                            && edges
-                                .iter()
-                                .filter(|(_, after)| after == i)
-                                .all(|(before, _)| done.contains(before))
-                    });
-                    let Some(index) = ready else { break };
-                    started.insert(index);
+                    let ready = dag.ready(&done).find(|node| !started.contains(node));
+                    let Some(node) = ready else { break };
+                    started.insert(node);
                     active += 1;
                     let (tx, around, stopped) = (tx.clone(), &around, &stopped);
                     scope.spawn(move || {
+                        let index = node.index();
                         let result = around(index, &|| self.execute(&steps[index]));
                         if !result
                             .as_ref()
@@ -278,19 +274,19 @@ impl Runner {
                         {
                             stopped.store(true, Ordering::SeqCst);
                         }
-                        tx.send((index, result)).expect("scheduler disconnected");
+                        tx.send((node, result)).expect("scheduler disconnected");
                     });
                 }
                 if active == 0 {
                     break;
                 }
-                let (index, result) = rx.recv().expect("a step thread is still running");
+                let (node, result) = rx.recv().expect("a step thread is still running");
                 active -= 1;
                 if result.as_ref().is_ok_and(Finished::succeeded) {
-                    done.insert(index);
+                    done.insert(node);
                 }
-                finished(index, &result);
-                results[index] = Some(result);
+                finished(node.index(), &result);
+                results[node.index()] = Some(result);
             }
         });
         results
@@ -308,6 +304,7 @@ fn status_with_streams(status: ExitStatus, streams: &[io::Result<Vec<u8>>]) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dagr::Node;
 
     fn sh(body: &str) -> Cmd {
         Cmd::Script {
@@ -315,6 +312,14 @@ mod tests {
             body: body.to_owned(),
             name: "script".to_owned(),
         }
+    }
+
+    fn dag(count: usize, edges: &[(usize, usize)]) -> Dag {
+        Dag::from_edges(
+            count,
+            edges.iter().map(|&(a, b)| (Node::new(a), Node::new(b))),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -366,7 +371,7 @@ mod tests {
         let steps = [step("false"), step("true"), step("true")];
         let results = Runner::new().jobs(NonZeroUsize::new(2).unwrap()).run(
             &steps,
-            &[(0, 2)],
+            &dag(3, &[(0, 2)]),
             |_, launch| launch(),
             |_, _| {},
         );
@@ -375,5 +380,83 @@ mod tests {
             .map(|r| r.as_ref().map(|r| r.as_ref().unwrap().succeeded()))
             .collect();
         assert_eq!(ran, [Some(false), Some(true), None]);
+    }
+
+    #[test]
+    fn a_diamond_joins_after_both_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        let steps: Vec<_> = (0..4)
+            .map(|_| Step::new(dir.path()).command(sh("sleep 0.05")))
+            .collect();
+        let events = std::sync::Mutex::new(vec![]);
+        let results = Runner::new().jobs(NonZeroUsize::new(4).unwrap()).run(
+            &steps,
+            &dag(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]),
+            |i, launch| {
+                events.lock().unwrap().push(("start", i));
+                let result = launch();
+                events.lock().unwrap().push(("end", i));
+                result
+            },
+            |_, _| {},
+        );
+        assert!(
+            results
+                .iter()
+                .all(|r| r.as_ref().unwrap().as_ref().unwrap().succeeded())
+        );
+        let events = events.into_inner().unwrap();
+        let at = |event| events.iter().position(|e| *e == event).unwrap();
+        assert_eq!(events[0], ("start", 0));
+        for branch in [1, 2] {
+            assert!(at(("end", 0)) < at(("start", branch)));
+            assert!(at(("end", branch)) < at(("start", 3)));
+        }
+    }
+
+    #[test]
+    fn a_wide_fan_out_respects_the_job_limit() {
+        use std::sync::atomic::AtomicUsize;
+        let dir = tempfile::tempdir().unwrap();
+        let steps: Vec<_> = (0..9)
+            .map(|_| Step::new(dir.path()).command(sh("sleep 0.2")))
+            .collect();
+        let edges: Vec<_> = (1..9).map(|i| (0, i)).collect();
+        let (active, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let results = Runner::new().jobs(NonZeroUsize::new(3).unwrap()).run(
+            &steps,
+            &dag(9, &edges),
+            |_, launch| {
+                most.fetch_max(active.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                let result = launch();
+                active.fetch_sub(1, Ordering::SeqCst);
+                result
+            },
+            |_, _| {},
+        );
+        assert!(
+            results
+                .iter()
+                .all(|r| r.as_ref().unwrap().as_ref().unwrap().succeeded())
+        );
+        assert_eq!(most.into_inner(), 3);
+    }
+
+    #[test]
+    fn a_failed_prerequisite_skips_its_dependents() {
+        let dir = tempfile::tempdir().unwrap();
+        let step = |body: &str| Step::new(dir.path()).command(sh(body));
+        let steps = [step("true"), step("sleep 0.2"), step("false"), step("true")];
+        let results = Runner::new().jobs(NonZeroUsize::new(4).unwrap()).run(
+            &steps,
+            &dag(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]),
+            |_, launch| launch(),
+            |_, _| {},
+        );
+        let ran: Vec<_> = results
+            .iter()
+            .map(|r| r.as_ref().map(|r| r.as_ref().unwrap().succeeded()))
+            .collect();
+        assert_eq!(ran, [Some(true), Some(true), Some(false), None]);
     }
 }

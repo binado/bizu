@@ -80,13 +80,13 @@ pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
     }
     let state = private_dir(dir)?;
     let all: Vec<&Job> = plan.jobs().map(|(_, job)| job).collect();
-    let (steps, edges) = plan.steps(dir);
+    let (steps, dag) = plan.steps(dir);
     let vai = Vai::from_env()?;
     let jobs = NonZeroUsize::new(steps.len()).unwrap_or(NonZeroUsize::MIN);
     let runner = Runner::new().jobs(jobs).forward_signals()?;
     let results = runner.run(
         &steps,
-        &edges,
+        dag,
         |i, _| check(vai.run(&steps[i], all[i].id.as_str(), all[i].cpus, &state, &runner)?),
         |i, result| match result {
             Ok(finished) if finished.status == Status::Interrupted => {
