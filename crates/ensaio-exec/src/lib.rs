@@ -381,4 +381,82 @@ mod tests {
             .collect();
         assert_eq!(ran, [Some(false), Some(true), None]);
     }
+
+    #[test]
+    fn a_diamond_joins_after_both_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        let steps: Vec<_> = (0..4)
+            .map(|_| Step::new(dir.path()).command(sh("sleep 0.05")))
+            .collect();
+        let events = std::sync::Mutex::new(vec![]);
+        let results = Runner::new().jobs(NonZeroUsize::new(4).unwrap()).run(
+            &steps,
+            &dag(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]),
+            |i, launch| {
+                events.lock().unwrap().push(("start", i));
+                let result = launch();
+                events.lock().unwrap().push(("end", i));
+                result
+            },
+            |_, _| {},
+        );
+        assert!(
+            results
+                .iter()
+                .all(|r| r.as_ref().unwrap().as_ref().unwrap().succeeded())
+        );
+        let events = events.into_inner().unwrap();
+        let at = |event| events.iter().position(|e| *e == event).unwrap();
+        assert_eq!(events[0], ("start", 0));
+        for branch in [1, 2] {
+            assert!(at(("end", 0)) < at(("start", branch)));
+            assert!(at(("end", branch)) < at(("start", 3)));
+        }
+    }
+
+    #[test]
+    fn a_wide_fan_out_respects_the_job_limit() {
+        use std::sync::atomic::AtomicUsize;
+        let dir = tempfile::tempdir().unwrap();
+        let steps: Vec<_> = (0..9)
+            .map(|_| Step::new(dir.path()).command(sh("sleep 0.2")))
+            .collect();
+        let edges: Vec<_> = (1..9).map(|i| (0, i)).collect();
+        let (active, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let results = Runner::new().jobs(NonZeroUsize::new(3).unwrap()).run(
+            &steps,
+            &dag(9, &edges),
+            |_, launch| {
+                most.fetch_max(active.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                let result = launch();
+                active.fetch_sub(1, Ordering::SeqCst);
+                result
+            },
+            |_, _| {},
+        );
+        assert!(
+            results
+                .iter()
+                .all(|r| r.as_ref().unwrap().as_ref().unwrap().succeeded())
+        );
+        assert_eq!(most.into_inner(), 3);
+    }
+
+    #[test]
+    fn a_failed_prerequisite_skips_its_dependents() {
+        let dir = tempfile::tempdir().unwrap();
+        let step = |body: &str| Step::new(dir.path()).command(sh(body));
+        let steps = [step("true"), step("sleep 0.2"), step("false"), step("true")];
+        let results = Runner::new().jobs(NonZeroUsize::new(4).unwrap()).run(
+            &steps,
+            &dag(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]),
+            |_, launch| launch(),
+            |_, _| {},
+        );
+        let ran: Vec<_> = results
+            .iter()
+            .map(|r| r.as_ref().map(|r| r.as_ref().unwrap().succeeded()))
+            .collect();
+        assert_eq!(ran, [Some(true), Some(true), Some(false), None]);
+    }
 }

@@ -325,3 +325,25 @@ fn root_scopes_tasks_to_one_heading() {
         assert!(message.contains(expected), "{message}");
     }
 }
+
+#[test]
+fn a_diamond_selects_its_ancestors_in_document_order() {
+    let on_a = "Depends on:\n\n- [A](#a)\n\n";
+    let book = parse(&format!(
+        "# D\nDepends on:\n\n- [B](#b)\n- [C](#c)\n\n{RUN}\n# A\n{RUN}\n# Other\n{RUN}\n\
+         # B\n{on_a}{RUN}\n# C\n{on_a}{RUN}"
+    ))
+    .unwrap();
+    let p = plan(&book, Some("d"), &Params::new()).unwrap();
+    let ids: Vec<_> = p.jobs().map(|(_, j)| j.id.as_str()).collect();
+    assert_eq!(ids, ["d", "a", "b", "c"]);
+    let edges: Vec<_> = p
+        .edges()
+        .into_iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    assert_eq!(edges, [("a", "b"), ("a", "c"), ("b", "d"), ("c", "d")]);
+    let (d, _) = p.jobs().next().unwrap();
+    let parents: Vec<_> = p.dependencies(d).map(|i| p.job(i).id.as_str()).collect();
+    assert_eq!(parents, ["b", "c"]);
+}
