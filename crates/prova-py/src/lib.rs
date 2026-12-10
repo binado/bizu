@@ -89,8 +89,8 @@ impl Fixture {
     }
 }
 
-#[pymodule]
-fn _prova(m: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pymodule(name = "_prova")]
+fn prova_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Program>()?;
     m.add_class::<Fixture>()?;
     Ok(())
