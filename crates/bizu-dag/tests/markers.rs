@@ -40,7 +40,7 @@ fn the_default_labels_are_prose_once_renamed() {
     let doc = format!(
         "---\nbizu: {{markers: {{depends: {{label: \"Requires:\"}}}}}}\n---\n{BODY}# Fit\nDepends on:\n\n- [Data](#data)\n\n```sh\ntrue\n```\n"
     );
-    assert!(edges(&planned(&doc)).is_empty());
+    assert_eq!(edges(&planned(&doc)), Vec::<(String, String)>::new());
 }
 
 #[test]
