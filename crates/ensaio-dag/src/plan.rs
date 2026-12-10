@@ -3,6 +3,7 @@ use crate::{
     error::{Error, ErrorKind},
     runbook::{Block, Line, Params, Runbook, Section},
 };
+use dagr::{Dag, Node, WouldCycle};
 use ensaio_exec::{Cmd, Env, Step};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,7 +13,7 @@ use std::{
 
 /// The position of a job in the [`Plan`] that issued it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct JobIndex(usize);
+pub struct JobIndex(Node);
 
 #[derive(Clone, Debug)]
 pub struct Job {
@@ -21,8 +22,22 @@ pub struct Job {
     pub blocks: Vec<Block>,
     /// CPUs the job reserves: the most that any of its fences asks for.
     pub cpus: NonZeroU32,
-    /// Prerequisites in the same plan, expanded to executable sections.
-    pub dependencies: Vec<JobIndex>,
+}
+
+impl Job {
+    fn new(section: &Section) -> Self {
+        Self {
+            id: section.id.clone(),
+            line: section.line,
+            blocks: section.blocks.clone(),
+            cpus: section
+                .blocks
+                .iter()
+                .map(|b| b.cpus)
+                .max()
+                .unwrap_or(NonZeroU32::MIN),
+        }
+    }
 }
 
 /// Selected jobs that include every prerequisite. Only [`plan`] builds one.
@@ -31,6 +46,7 @@ pub struct Plan {
     params: Params,
     requires: Vec<String>,
     jobs: Vec<Job>,
+    dag: Dag,
     selectable: Vec<HeadingId>,
 }
 
@@ -46,7 +62,10 @@ impl Plan {
 
     /// Selected jobs in document order.
     pub fn jobs(&self) -> impl Iterator<Item = (JobIndex, &Job)> {
-        self.jobs.iter().enumerate().map(|(i, j)| (JobIndex(i), j))
+        self.jobs
+            .iter()
+            .enumerate()
+            .map(|(i, j)| (JobIndex(Node::new(i)), j))
     }
 
     /// The job at an index that this plan issued.
@@ -55,26 +74,33 @@ impl Plan {
     ///
     /// May panic for an index from another plan.
     pub fn job(&self, index: JobIndex) -> &Job {
-        &self.jobs[index.0]
+        &self.jobs[index.0.index()]
+    }
+
+    /// Prerequisites of a job in this plan, expanded to executable sections, in plan order.
+    ///
+    /// # Panics
+    ///
+    /// May panic for an index from another plan.
+    pub fn dependencies(&self, index: JobIndex) -> impl Iterator<Item = JobIndex> + '_ {
+        self.dag.parents(index.0).map(JobIndex)
     }
 
     /// Prerequisite and consumer pairs, sorted by heading.
     pub fn edges(&self) -> Vec<(&HeadingId, &HeadingId)> {
         let mut edges: Vec<_> = self
-            .jobs
-            .iter()
-            .flat_map(|job| {
-                job.dependencies
-                    .iter()
-                    .map(|&dep| (&self.job(dep).id, &job.id))
+            .jobs()
+            .flat_map(|(index, job)| {
+                self.dependencies(index)
+                    .map(move |dep| (&self.job(dep).id, &job.id))
             })
             .collect();
         edges.sort();
         edges
     }
 
-    /// One step per job, in the order of [`jobs`](Self::jobs), and the `(prerequisite,
-    /// consumer)` pairs between them. Each fence runs in `dir` with the parameters set over the
+    /// One step per job, in the order of [`jobs`](Self::jobs), and the graph of prerequisites
+    /// whose node `i` is step `i`. Each fence runs in `dir` with the parameters set over the
     /// inherited environment.
     pub fn steps(&self, dir: &Path) -> (Vec<Step>, Vec<(usize, usize)>) {
         let env: Vec<_> = self
@@ -99,10 +125,9 @@ impl Plan {
             })
             .collect();
         let edges = self
-            .jobs
-            .iter()
-            .enumerate()
-            .flat_map(|(i, job)| job.dependencies.iter().map(move |dep| (dep.0, i)))
+            .dag
+            .edges()
+            .map(|(a, b)| (a.index(), b.index()))
             .collect();
         (steps, edges)
     }
@@ -162,7 +187,6 @@ impl Graph<'_> {
 }
 
 /// Validate the entire document, then select the target and its transitive prerequisites.
-#[allow(clippy::too_many_lines)] // splitting the selection walk is a larger refactor
 #[allow(clippy::assigning_clones)] // the override replaces the stored string; `clone_from` only changes allocation
 pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Result<Plan, Error> {
     let mut params = book.params.clone();
@@ -211,68 +235,47 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
             selectable.push(s.id.clone());
         }
     }
-    let mut selected = BTreeSet::new();
-    if let Some(id) = fragment {
+    let cycle = |WouldCycle { child, .. }: WouldCycle| {
+        let section = &sections[child.index()];
+        section.line.error(ErrorKind::Cycle(section.id.clone()))
+    };
+    let all = Dag::from_edges(
+        n,
+        graph
+            .edges
+            .iter()
+            .map(|&(a, b)| (Node::new(a), Node::new(b))),
+    )
+    .map_err(cycle)?;
+    let selected: BTreeSet<Node> = if let Some(id) = fragment {
         let &i = ids
             .get(id)
             .ok_or_else(|| Error::UnknownTarget(id.to_owned()))?;
-        let mut todo: Vec<_> = graph.expand(i, sections[i].line)?.into_iter().collect();
-        if todo.is_empty() {
+        let targets = graph.expand(i, sections[i].line)?;
+        if targets.is_empty() {
             return Err(sections[i]
                 .line
                 .error(ErrorKind::NotSelectable(sections[i].id.clone())));
         }
-        while let Some(i) = todo.pop() {
-            if selected.insert(i) {
-                todo.extend(
-                    graph
-                        .edges
-                        .iter()
-                        .filter(|(_, to)| *to == i)
-                        .map(|(from, _)| *from),
-                );
-            }
-        }
+        all.ancestors(targets.into_iter().map(Node::new))
     } else {
-        selected.extend(
-            sections
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| !s.blocks.is_empty())
-                .map(|(i, _)| i),
-        );
-    }
-    // Selection is closed over prerequisites, so every edge into it starts inside it.
-    let positions: BTreeMap<usize, JobIndex> = selected
+        sections
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.blocks.is_empty())
+            .map(|(i, _)| Node::new(i))
+            .collect()
+    };
+    let (dag, positions) = all.subgraph(selected);
+    let jobs = positions
         .iter()
-        .enumerate()
-        .map(|(position, &i)| (i, JobIndex(position)))
-        .collect();
-    let mut dependencies: BTreeMap<usize, Vec<JobIndex>> = BTreeMap::new();
-    for (from, to) in &graph.edges {
-        if selected.contains(to) {
-            dependencies.entry(*to).or_default().push(positions[from]);
-        }
-    }
-    let jobs = selected
-        .iter()
-        .map(|&i| Job {
-            id: sections[i].id.clone(),
-            line: sections[i].line,
-            blocks: sections[i].blocks.clone(),
-            cpus: sections[i]
-                .blocks
-                .iter()
-                .map(|b| b.cpus)
-                .max()
-                .unwrap_or(NonZeroU32::MIN),
-            dependencies: dependencies.remove(&i).unwrap_or_default(),
-        })
+        .map(|node| Job::new(&sections[node.index()]))
         .collect();
     Ok(Plan {
         params,
         requires: book.requires.clone(),
         jobs,
+        dag,
         selectable,
     })
 }
