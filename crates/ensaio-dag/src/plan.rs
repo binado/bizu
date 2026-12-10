@@ -26,16 +26,21 @@ pub struct Job {
 
 impl Job {
     fn new(section: &Section) -> Self {
+        let mut blocks: Vec<Block> = vec![];
+        for block in &section.blocks {
+            if !blocks.last_mut().is_some_and(|last| last.join(block)) {
+                blocks.push(block.clone());
+            }
+        }
         Self {
             id: section.id.clone(),
             line: section.line,
-            blocks: section.blocks.clone(),
-            cpus: section
-                .blocks
+            cpus: blocks
                 .iter()
                 .map(|b| b.cpus)
                 .max()
                 .unwrap_or(NonZeroU32::MIN),
+            blocks,
         }
     }
 }
@@ -116,9 +121,9 @@ impl Plan {
                     Step::new(dir).env(Env::Inherit(env.clone())),
                     |step, block| {
                         step.command(Cmd::Script {
-                            interpreter: block.interpreter.clone(),
+                            interpreter: block.language.interpreter(),
                             body: block.script.clone(),
-                            name: format!("fence at {}", block.line),
+                            name: block.name(),
                         })
                     },
                 )

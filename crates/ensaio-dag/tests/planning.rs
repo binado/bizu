@@ -232,7 +232,7 @@ fn frontmatter_settings() {
     assert_eq!(jobs, [("a", 4), ("b", 2)]);
     let interpreters: Vec<_> = p
         .jobs()
-        .flat_map(|(_, j)| j.blocks.iter().map(|b| b.interpreter.clone()))
+        .flat_map(|(_, j)| j.blocks.iter().map(|b| b.language.interpreter()))
         .collect();
     assert_eq!(
         interpreters,
@@ -346,4 +346,36 @@ fn a_diamond_selects_its_ancestors_in_document_order() {
     let (d, _) = p.jobs().next().unwrap();
     let parents: Vec<_> = p.dependencies(d).map(|i| p.job(i).id.as_str()).collect();
     assert_eq!(parents, ["b", "c"]);
+}
+
+#[test]
+fn consecutive_fences_of_a_declared_language_join() {
+    let book = parse(
+        "---\nensaio:\n  interpreters:\n    python: [python]\n    julia: [julia]\n---\n# A\n```python\nx = 1\n```\nprose\n```python skip=true\nignored\n```\n```python cpus=3\nprint(x)\n```\n```julia\n1\n```\n```python\ny = 2\n```\n```sh\ntrue\n```\n```sh\ntrue\n```\n# B\n```python\nz = 3\n```\n",
+    )
+    .unwrap();
+    let p = plan(&book, None, &Params::new()).unwrap();
+    let blocks: Vec<_> = p
+        .jobs()
+        .flat_map(|(_, j)| j.blocks.iter())
+        .map(|b| (b.name(), b.script.as_str(), b.cpus.get()))
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            // Line `n` of the joined script is document line 8 + `n`.
+            (
+                "fences at line 8 to 15".to_owned(),
+                "x = 1\n\n\n\n\n\n\nprint(x)\n",
+                3
+            ),
+            ("fence at line 18".to_owned(), "1\n", 1),
+            ("fence at line 21".to_owned(), "y = 2\n", 1),
+            // Each shell fence still starts a fresh shell.
+            ("fence at line 24".to_owned(), "true\n", 1),
+            ("fence at line 27".to_owned(), "true\n", 1),
+            ("fence at line 31".to_owned(), "z = 3\n", 1),
+        ]
+    );
+    assert_eq!(p.jobs().next().unwrap().1.cpus.get(), 3);
 }
