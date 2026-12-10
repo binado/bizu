@@ -1,0 +1,25 @@
+[build-system]
+requires = ["maturin>=1.14,<2"]
+build-backend = "maturin"
+
+[project]
+# PyPI's `ensaio` is an unrelated project. The wheel installs the `ens` executable.
+name = "pyensaio"
+dynamic = ["version"]
+description = "Reproduce results by running shell fences from a Markdown methods document"
+readme = "README.md"
+requires-python = ">=3.9"
+classifiers = [
+  "Operating System :: POSIX",
+  "Programming Language :: Rust",
+]
+
+[project.urls]
+Repository = "https://github.com/binado/ensaio"
+
+[tool.maturin]
+# The real `ens` binary, not a Python entry point: `ens` starts its daemon from its
+# own executable, which under a Python wrapper would be the interpreter.
+bindings = "bin"
+locked = true
+strip = true

@@ -4,7 +4,13 @@ The `ens` command-line tool. It reproduces results by running shell commands fro
 
 ## Installation
 
-On Unix, install from the checkout with Rust 1.95 or later.
+On Unix, install the `ens` binary from PyPI. It needs no Rust toolchain.
+
+```sh
+pip install pyensaio        # or: uv tool install pyensaio
+```
+
+The distribution is `pyensaio` because `ensaio` on PyPI is an unrelated project. To build from the checkout instead, use Rust 1.95 or later.
 
 ```sh
 cargo install --locked --path crates/ensaio

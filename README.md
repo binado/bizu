@@ -4,7 +4,13 @@ Ensaio reproduces results by running shell commands from a Markdown methods docu
 
 ## Installation
 
-On Unix, install from the checkout with Rust 1.95 or later.
+On Unix, install the `ens` binary from PyPI. It needs no Rust toolchain.
+
+```sh
+pip install pyensaio        # or: uv tool install pyensaio
+```
+
+The distribution is `pyensaio` because `ensaio` on PyPI is an unrelated project. To build from the checkout instead, use Rust 1.95 or later.
 
 ```sh
 cargo install --locked --path crates/ensaio
@@ -88,4 +94,4 @@ Run trusted documents. Ensaio does not track the files a job writes: a failed or
 
 ## Development
 
-Day-to-day checks live in [tasks.md](tasks.md) and mirror `mise.toml`. `mise run ci` stays canonical.
+Day-to-day checks live in [tasks.md](tasks.md) and mirror `mise.toml`. `mise run ci` stays canonical. `mise run test-py` builds the [pytest-prova](crates/prova-py/README.md) plugin into the active virtualenv and runs its tests.
