@@ -1,6 +1,6 @@
 use crate::vai::Vai;
 use anyhow::{Result, bail};
-use bizu_dag::{Job, Plan};
+use bizu_dag::{Job, Override, Plan};
 use bizu_exec::{Finished, Runner, Signal, Status};
 use std::{
     env,
@@ -70,15 +70,19 @@ fn missing<'p>(plan: &'p Plan, dir: &Path) -> Vec<&'p str> {
         .collect()
 }
 
-/// Run every job of `plan` through the vai daemon. Each job is submitted once its prerequisites
-/// have succeeded, and the daemon's CPU budget decides how many run at once. After a failure no
+/// Run every job of `plan` through the vai daemon. Every config resolves before any job is
+/// submitted. Each job is submitted once its prerequisites have succeeded, and the daemon's CPU budget decides how many run at once. After a failure no
 /// further job is submitted.
-pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
+pub fn run(plan: &Plan, overrides: &[Override], dir: &Path) -> Result<RunOutcome> {
     let missing = missing(plan, dir);
     if !missing.is_empty() {
         bail!("missing required commands: {}", missing.join(", "));
     }
     let state = private_dir(dir)?;
+    let configs = plan
+        .jobs()
+        .map(|(index, _)| plan.config(index, overrides))
+        .collect::<Result<Vec<_>, _>>()?;
     let all: Vec<&Job> = plan.jobs().map(|(_, job)| job).collect();
     let (steps, dag) = plan.steps(dir);
     let vai = Vai::from_env()?;
@@ -87,7 +91,16 @@ pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
     let results = runner.run(
         &steps,
         dag,
-        |i, _| check(vai.run(&steps[i], all[i].id.as_str(), all[i].cpus, &state, &runner)?),
+        |i, _| {
+            check(vai.run(
+                &steps[i],
+                configs[i].as_ref(),
+                all[i].id.as_str(),
+                all[i].cpus,
+                &state,
+                &runner,
+            )?)
+        },
         |i, result| match result {
             Ok(finished) if finished.status == Status::Interrupted => {
                 report(format_args!("interrupted {}", all[i].id));

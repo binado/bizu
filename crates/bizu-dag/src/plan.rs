@@ -1,5 +1,6 @@
 use crate::{
     HeadingId,
+    config::{Layer, Override, Resolved, resolve},
     error::{Error, ErrorKind},
     runbook::{Block, Line, Params, Runbook, Section},
 };
@@ -22,10 +23,18 @@ pub struct Job {
     pub blocks: Vec<Block>,
     /// CPUs the job reserves: the most that any of its fences asks for.
     pub cpus: NonZeroU32,
+    /// The `Config:` fences of the job's section and its ancestors, outermost first.
+    pub layers: Vec<Layer>,
 }
 
 impl Job {
-    fn new(section: &Section) -> Self {
+    fn new(sections: &[Section], index: usize) -> Self {
+        let section = &sections[index];
+        let mut layers: Vec<Layer> =
+            std::iter::successors(Some(section), |s| s.parent.map(|p| &sections[p]))
+                .filter_map(|s| s.config.clone())
+                .collect();
+        layers.reverse();
         let mut blocks: Vec<Block> = vec![];
         for block in &section.blocks {
             if !blocks.last_mut().is_some_and(|last| last.join(block)) {
@@ -41,6 +50,7 @@ impl Job {
                 .max()
                 .unwrap_or(NonZeroU32::MIN),
             blocks,
+            layers,
         }
     }
 }
@@ -102,6 +112,24 @@ impl Plan {
             .collect();
         edges.sort();
         edges
+    }
+
+    /// The job's layers merged, then `overrides` over them, with references resolved against
+    /// the parameters and the process environment. `None` when the job has no `Config:` layer.
+    ///
+    /// # Panics
+    ///
+    /// May panic for an index from another plan.
+    pub fn config(
+        &self,
+        index: JobIndex,
+        overrides: &[Override],
+    ) -> Result<Option<Resolved>, Error> {
+        let job = self.job(index);
+        resolve(&job.layers, overrides, &self.params).map_err(|source| Error::Config {
+            id: job.id.clone(),
+            source,
+        })
     }
 
     /// One step per job, in the order of [`jobs`](Self::jobs), and the graph of prerequisites
@@ -269,7 +297,7 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
     let (dag, positions) = all.subgraph(selected);
     let jobs = positions
         .iter()
-        .map(|node| Job::new(&sections[node.index()]))
+        .map(|node| Job::new(sections, node.index()))
         .collect();
     Ok(Plan {
         params,

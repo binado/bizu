@@ -20,11 +20,13 @@ pub enum Action {
         options: ListOptions,
     },
     /// Describe a heading: its description, dependencies and declared outputs.
-    Help(Target),
+    Help(Selection),
     /// Show the jobs and dependencies selected by a target.
-    Plan(Target),
+    Plan(Selection),
     /// Execute the target and its prerequisites as jobs of the vai daemon.
-    Run(Target),
+    Run(Selection),
+    /// Print the resolved config of a heading's job.
+    Config(Selection),
 }
 
 #[derive(Args, Default)]
@@ -41,12 +43,15 @@ pub struct ListOptions {
 }
 
 #[derive(Args)]
-pub struct Target {
+pub struct Selection {
     /// Document path with an optional #heading fragment.
     pub target: String,
     /// Override a declared parameter.
     #[arg(long = "set", value_name = "NAME=VALUE", value_parser = assignment)]
     pub overrides: Vec<(String, String)>,
+    /// Merge a JSON or TOML file, or a KEY.PATH=VALUE, over the config of every selected job.
+    #[arg(short = 'c', long = "config", value_name = "FILE|KEY=VALUE")]
+    pub configs: Vec<String>,
 }
 
 fn assignment(s: &str) -> Result<(String, String), String> {

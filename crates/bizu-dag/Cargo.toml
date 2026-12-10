@@ -11,6 +11,11 @@ workspace = true
 dagr.workspace = true
 bizu-core.workspace = true
 bizu-exec.workspace = true
+knf.workspace = true
+knf-convert.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

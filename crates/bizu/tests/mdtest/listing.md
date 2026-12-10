@@ -161,71 +161,71 @@ $ bizu list methods.md --json
 ```text
 [
   {
+    "title": "Methods",
+    "fragment": "#methods",
+    "description": null,
+    "dependencies": [],
     "children": [
       {
+        "title": "Preparation",
+        "fragment": "#preparation",
+        "description": "Prepares the observations that every later step uses.",
+        "dependencies": [],
         "children": [
           {
-            "children": [],
-            "dependencies": [],
-            "description": null,
+            "title": "Clean observations",
             "fragment": "#clean-observations",
-            "title": "Clean observations"
+            "description": null,
+            "dependencies": [],
+            "children": []
           }
-        ],
-        "dependencies": [],
-        "description": "Prepares the observations that every later step uses.",
-        "fragment": "#preparation",
-        "title": "Preparation"
+        ]
       },
       {
-        "children": [],
+        "title": "Fit the model",
+        "fragment": "#fit-the-model",
+        "description": "Fits one model per site using the cleaned data.",
         "dependencies": [
           "#clean-observations"
         ],
-        "description": "Fits one model per site using the cleaned data.",
-        "fragment": "#fit-the-model",
-        "title": "Fit the model"
+        "children": []
       },
       {
-        "children": [],
-        "dependencies": [],
-        "description": null,
+        "title": "Diagnostics",
         "fragment": "#diagnostics",
-        "title": "Diagnostics"
-      },
-      {
-        "children": [],
-        "dependencies": [
-          "#fit-the-model"
-        ],
-        "description": "Combines the fitted models into the second figure.",
-        "fragment": "#figure-2",
-        "title": "Figure 2"
-      },
-      {
-        "children": [],
-        "dependencies": [
-          "#fit-the-model"
-        ],
         "description": null,
-        "fragment": "#table-1",
-        "title": "Table 1"
+        "dependencies": [],
+        "children": []
       },
       {
-        "children": [],
+        "title": "Figure 2",
+        "fragment": "#figure-2",
+        "description": "Combines the fitted models into the second figure.",
+        "dependencies": [
+          "#fit-the-model"
+        ],
+        "children": []
+      },
+      {
+        "title": "Table 1",
+        "fragment": "#table-1",
+        "description": null,
+        "dependencies": [
+          "#fit-the-model"
+        ],
+        "children": []
+      },
+      {
+        "title": "Main results",
+        "fragment": "#main-results",
+        "description": null,
         "dependencies": [
           "#figure-2",
           "#table-1"
         ],
-        "description": null,
-        "fragment": "#main-results",
-        "title": "Main results"
+        "children": []
       }
-    ],
-    "dependencies": [],
-    "description": null,
-    "fragment": "#methods",
-    "title": "Methods"
+    ]
   }
 ]
 ```
@@ -241,15 +241,15 @@ $ bizu list methods.md --json -v -d 0
 ```text
 [
   {
-    "children": [],
-    "dependencies": [],
-    "description": null,
+    "title": "Methods",
     "fragment": "#methods",
+    "description": null,
+    "dependencies": [],
+    "children": [],
     "location": {
-      "line": 7,
-      "path": "methods.md"
-    },
-    "title": "Methods"
+      "path": "methods.md",
+      "line": 7
+    }
   }
 ]
 ```
