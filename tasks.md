@@ -1,6 +1,9 @@
 ---
-ensaio:
+bizu:
   requires: [cargo]
+  params:
+    # bizu-test-py is a pyo3 extension module and must not link libpython.
+    PYO3_BUILD_EXTENSION_MODULE: "1"
 ---
 
 # Tasks
@@ -37,6 +40,16 @@ Runs the test suite.
 
 ```sh
 cargo test --locked --workspace
+```
+
+## test-py
+
+Builds the pytest-bizu extension into the active virtualenv and runs the plugin's tests.
+
+```sh
+cd crates/bizu-test-py
+maturin develop
+pytest
 ```
 
 ## build

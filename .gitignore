@@ -1,2 +1,5 @@
 /target/
-.ensaio/
+.bizu/
+__pycache__/
+.venv/
+*.so

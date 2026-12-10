@@ -1,0 +1,22 @@
+[package]
+# Published to PyPI as pytest-bizu (via pyproject.toml), never to crates.io.
+name = "bizu-test-py"
+description = "Python bindings for bizu-test, with a pytest plugin"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "_bizu_test"
+crate-type = ["cdylib"]
+# Extension modules don't link libpython, so Rust test binaries can't run; tested via pytest.
+test = false
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bizu-test.workspace = true
+pyo3 = { version = "0.30", features = ["abi3-py311"] }

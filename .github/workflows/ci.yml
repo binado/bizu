@@ -14,3 +14,42 @@ jobs:
           components: clippy, rustfmt
       - uses: jdx/mise-action@v3
       - run: mise run ci
+  wheels:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Each pyproject.toml sits next to its crate: crates/bizu (bizu) and crates/bizu-test-py (pytest-bizu).
+      - name: Build bizu wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          target: x86_64
+          manylinux: "2_17"
+          maturin-version: v1.14.1
+          args: --release --locked --compatibility pypi --manifest-path crates/bizu/Cargo.toml --out dist
+      - name: Build pytest-bizu wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          target: x86_64
+          manylinux: "2_17"
+          maturin-version: v1.14.1
+          args: --release --locked --compatibility pypi --manifest-path crates/bizu-test-py/Cargo.toml --out dist
+      - name: Install the wheels and run the plugin's tests
+        run: |
+          python -m venv /tmp/wheels
+          /tmp/wheels/bin/pip install --no-index --find-links dist bizu
+          /tmp/wheels/bin/pip install --find-links dist pytest-bizu
+          /tmp/wheels/bin/python -m pytest crates/bizu-test-py/tests
+      # bizu from the wheel, tested through the plugin with the workspace's own fixtures.
+      - name: Run bizu fixtures through pytest
+        run: |
+          cat > /tmp/wheels/pytest.ini <<'INI'
+          [pytest]
+          bizu_files = */tests/mdtest/*.md
+          bizu_program = bizu
+          bizu_env = VAI_DAEMON_EXIT_WHEN_IDLE=200ms
+          INI
+          PATH="/tmp/wheels/bin:$PATH" /tmp/wheels/bin/python -m pytest -c /tmp/wheels/pytest.ini --rootdir /tmp/wheels -p no:cacheprovider crates/bizu/tests/mdtest
