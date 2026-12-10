@@ -12,6 +12,8 @@ pub struct Config<'a> {
     pub program: &'a str,
     /// Executable actually run.
     pub bin: &'a Path,
+    /// Variables set for every command, before the ones a console line declares.
+    pub env: &'a [(&'a str, &'a str)],
 }
 
 /// Runs every selected section of the fixture at `path`, or rewrites its expected output

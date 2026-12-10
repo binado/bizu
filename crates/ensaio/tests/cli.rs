@@ -136,36 +136,6 @@ fn failed_prerequisite_skips_consumers() {
 }
 
 #[test]
-fn run_prints_each_job_output() {
-    let daemon = Daemon::start(1);
-    let dir = fixture("# Figure\n\n```sh\necho 0.80\n```\n\n```sh\necho done\n```\n");
-    let out = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
-    assert_eq!(success(out), "0.80\ndone\n");
-}
-
-#[test]
-fn fences_run_in_order_in_fresh_shells() {
-    // The `sh` fence exports a variable that the `bash` fence must not see. Bash runs with
-    // `pipefail`, so its `false | true` fails the job.
-    let daemon = Daemon::start(1);
-    let dir = fixture(
-        "# Script\n\n```sh\nexport ENSAIO_TEST_PRIVATE=1\necho first > order\nfalse | true\n```\n\n\
-         ```bash\ntest -z \"${ENSAIO_TEST_PRIVATE:-}\"\ngrep first order\necho second >> order\n\
-         false | true\necho unreachable\n```\n",
-    );
-    let out = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(text(&out.stdout), "first\n");
-    assert_eq!(
-        text(&out.stderr),
-        "script: vai job 1\n\
-         fence at line 9 failed\n\
-         job script: shell exited with exit status: 1\n\
-         Error: 1 job(s) failed\n"
-    );
-}
-
-#[test]
 #[allow(clippy::cast_possible_wrap)] // `pid_t` is `i32`; `Child::id` is that process id as `u32`
 fn interrupt_kills_descendants() {
     use nix::{

@@ -27,6 +27,10 @@ use vai_api::{Argv, Client, Exit, JobId, JobRecord, JobState, SubmitOptions, Tar
 /// How often a waiting job checks for a termination signal.
 const POLL: Duration = Duration::from_millis(200);
 
+/// How long a daemon that `ens` starts stays up with nothing to do, unless
+/// `VAI_DAEMON_EXIT_WHEN_IDLE` says otherwise.
+const EXIT_WHEN_IDLE: Duration = Duration::from_mins(1);
+
 /// The record of a job that is final or stale.
 enum Wait {
     Ended(JobRecord),
@@ -42,10 +46,19 @@ pub struct Vai {
 
 impl Vai {
     /// The daemon of the current user. If none runs, the first request starts one from this
-    /// executable.
+    /// executable, which exits once it has been idle for [`EXIT_WHEN_IDLE`] or
+    /// `$VAI_DAEMON_EXIT_WHEN_IDLE`.
     pub fn from_env() -> Result<Self> {
+        let idle = match std::env::var("VAI_DAEMON_EXIT_WHEN_IDLE") {
+            Ok(value) => vai_api::parse_duration(&value)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| format!("VAI_DAEMON_EXIT_WHEN_IDLE={value:?}"))?,
+            Err(_) => EXIT_WHEN_IDLE,
+        };
         Ok(Self {
-            client: Client::from_env()?.with_current_exe(),
+            client: Client::from_env()?
+                .with_current_exe()
+                .with_exit_when_idle(idle),
             submitted: Mutex::new(Vec::new()),
         })
     }

@@ -55,6 +55,7 @@ pub(crate) fn execute(test: &Test, config: &Config) -> Outcome {
         .into_iter()
         .chain([("HOME".into(), home.path().into())])
         .collect();
+    env.extend(config.env.iter().map(|(k, v)| (k.into(), v.into())));
     env.extend(
         test.invocation
             .env
@@ -247,6 +248,7 @@ mod tests {
         let config = Config {
             program: "sh",
             bin: Path::new("/bin/sh"),
+            env: &[],
         };
         let outcome = execute(&tests[0], &config);
         assert_eq!(outcome.exit, Exit::Code(0), "{}", outcome.stderr);
