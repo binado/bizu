@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+dagr.workspace = true
 ensaio-core.workspace = true
 ensaio-exec.workspace = true
 serde.workspace = true
