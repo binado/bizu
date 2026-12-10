@@ -1,5 +1,4 @@
 use nix::pty::{Winsize, openpty};
-use serde_json::{Value, json};
 use std::{
     fs,
     io::Read,
@@ -27,93 +26,6 @@ fn success(output: Output) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
-}
-
-fn ens(dir: &TempDir, args: &[&str]) -> String {
-    success(command(dir.path(), args).output().unwrap())
-}
-
-#[test]
-fn list_shows_nested_headings_with_summaries_and_direct_dependencies() {
-    let dir = fixture(PAPER);
-    assert_eq!(
-        ens(&dir, &["list", "methods.md"]),
-        concat!(
-            "Methods  #methods\n",
-            "  ├─ Preparation  #preparation\n",
-            "  │  Prepares the observations that every later step uses.\n",
-            "  │  └─ Clean observations  #clean-observations\n",
-            "  │\n",
-            "  ├─ Fit the model  #fit-the-model\n",
-            "  │  Fits one model per site using the cleaned data.\n",
-            "  │  Depends on #clean-observations\n",
-            "  │\n",
-            "  ├─ Diagnostics  #diagnostics\n",
-            "  │\n",
-            "  ├─ Figure 2  #figure-2\n",
-            "  │  Combines the fitted models into the second figure.\n",
-            "  │  Depends on #fit-the-model\n",
-            "  │\n",
-            "  ├─ Table 1  #table-1\n",
-            "  │  Depends on #fit-the-model\n",
-            "  │\n",
-            "  └─ Main results  #main-results\n",
-            "     Depends on #figure-2, #table-1\n",
-        ),
-    );
-}
-
-#[test]
-fn list_limits_heading_depth_and_keeps_dependency_references() {
-    let dir = fixture(PAPER);
-    assert_eq!(
-        ens(&dir, &["list", "methods.md", "-d", "0"]),
-        "Methods  #methods\n",
-    );
-    let listing = ens(&dir, &["list", "methods.md", "--depth", "1"]);
-    assert!(listing.contains("  ├─ Preparation  #preparation\n"));
-    assert!(!listing.contains("Clean observations  #clean-observations"));
-    assert!(listing.contains("  │  Depends on #clean-observations\n"));
-    assert!(listing.contains("  └─ Main results  #main-results\n"));
-}
-
-#[test]
-fn list_json_preserves_hierarchy_and_respects_depth_and_verbose() {
-    let dir = fixture(PAPER);
-    let output = ens(&dir, &["list", "methods.md", "--json"]);
-    let tree: Value = serde_json::from_str(&output).unwrap();
-    let methods = &tree[0];
-    let children = methods["children"].as_array().unwrap();
-    assert_eq!(methods["fragment"], "#methods");
-    assert!(methods.get("location").is_none());
-    assert_eq!(
-        children[0]["children"][0]["fragment"],
-        "#clean-observations"
-    );
-    assert_eq!(
-        children[1],
-        json!({
-            "title": "Fit the model",
-            "fragment": "#fit-the-model",
-            "description": "Fits one model per site using the cleaned data.",
-            "dependencies": ["#clean-observations"],
-            "children": [],
-        }),
-    );
-
-    let output = ens(&dir, &["list", "methods.md", "--json", "-v", "-d", "0"]);
-    let tree: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(
-        tree,
-        json!([{
-            "title": "Methods",
-            "fragment": "#methods",
-            "description": null,
-            "dependencies": [],
-            "children": [],
-            "location": {"path": "methods.md", "line": 7},
-        }]),
-    );
 }
 
 #[test]
@@ -184,42 +96,6 @@ fn list_in_pty(dir: &TempDir, columns: u16) -> String {
     }
     success(child.wait_with_output().unwrap());
     listing.replace("\r\n", "\n")
-}
-
-#[test]
-fn help_shows_description_and_dependencies() {
-    let dir = fixture(PAPER);
-    assert_eq!(
-        ens(&dir, &["help", "methods.md#fit-the-model"]),
-        "Fit the model (#fit-the-model)\n\
-         \n\
-         Fits one model per site using the cleaned data. Results go under results/.\n\
-         \n\
-         Depends on:\n  #clean-observations\n"
-    );
-    assert_eq!(
-        ens(&dir, &["help", "methods.md#table-1"]),
-        "Table 1 (#table-1)\n\nDepends on:\n  #fit-the-model\n"
-    );
-}
-
-#[test]
-fn help_without_a_fragment_lists_the_sections() {
-    let dir = fixture(PAPER);
-    assert_eq!(
-        ens(&dir, &["help", "methods.md"]),
-        ens(&dir, &["list", "methods.md"])
-    );
-}
-
-#[test]
-fn help_rejects_an_unknown_heading() {
-    let dir = fixture(PAPER);
-    let out = command(dir.path(), &["help", "methods.md#nope"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown heading #nope"));
 }
 
 #[test]

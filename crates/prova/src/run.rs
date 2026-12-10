@@ -7,16 +7,44 @@ use crate::{
 use ensaio_core::{Document, Span, fence};
 use ensaio_exec::{Cmd, Env, Output, Runner, Status, Stdin, Step};
 use similar::TextDiff;
-use std::{ffi::OsString, path::Path};
+use std::{ffi::OsString, fmt, path::Path, time::Duration};
+
+/// How long one command may run before it fails its test.
+const TIMEOUT: Duration = Duration::from_mins(1);
+
+/// How the command under test ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Exit {
+    Code(i32),
+    /// Killed by a signal that the test process did not send.
+    Signalled,
+    /// The test process was itself interrupted.
+    Interrupted,
+    TimedOut,
+}
+
+impl fmt::Display for Exit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Code(code) => write!(f, "{code}"),
+            Self::Signalled => f.write_str("a signal"),
+            Self::Interrupted => f.write_str("an interrupt"),
+            Self::TimedOut => write!(f, "a timeout after {TIMEOUT:?}"),
+        }
+    }
+}
 
 pub(crate) struct Outcome {
     pub stdout: String,
     pub stderr: String,
-    pub code: Option<i32>,
+    pub exit: Exit,
 }
 
 pub(crate) fn execute(test: &Test, config: &Config) -> Outcome {
     let dir = tempfile::tempdir().expect("tempdir");
+    // A home of its own keeps the command away from the user's state and configuration,
+    // which programs still find through the password database when `HOME` is unset.
+    let home = tempfile::tempdir().expect("tempdir");
     for file in &test.files {
         let full = dir.path().join(&file.path);
         std::fs::create_dir_all(full.parent().expect("has a parent")).expect("mkdir");
@@ -25,6 +53,7 @@ pub(crate) fn execute(test: &Test, config: &Config) -> Outcome {
     let mut env: Vec<(OsString, OsString)> = std::env::var_os("PATH")
         .map(|path| ("PATH".into(), path))
         .into_iter()
+        .chain([("HOME".into(), home.path().into())])
         .collect();
     env.extend(
         test.invocation
@@ -39,14 +68,16 @@ pub(crate) fn execute(test: &Test, config: &Config) -> Outcome {
         .command(Cmd::Argv(argv))
         .env(Env::Clear(env))
         .stdin(Stdin::Null)
-        .output(Output::Capture);
+        .output(Output::Capture)
+        .timeout(TIMEOUT);
     let finished = Runner::new().execute(&step).expect("spawn binary");
     Outcome {
         stdout: String::from_utf8_lossy(&finished.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&finished.stderr).into_owned(),
-        code: match finished.status {
-            Status::Exited(status) => status.code(),
-            Status::Interrupted | Status::TimedOut => None,
+        exit: match finished.status {
+            Status::Exited(status) => status.code().map_or(Exit::Signalled, Exit::Code),
+            Status::Interrupted => Exit::Interrupted,
+            Status::TimedOut => Exit::TimedOut,
         },
     }
 }
@@ -67,12 +98,12 @@ pub(crate) fn mismatches(file: &str, test: &Test, outcome: &Outcome) -> Vec<Stri
         ));
     };
 
-    if outcome.code != Some(test.invocation.exit_code) {
+    if outcome.exit != Exit::Code(test.invocation.exit_code) {
         fail(
             "exit code",
             format!(
-                "expected {}, got {:?}\nstderr:\n{}",
-                test.invocation.exit_code, outcome.code, outcome.stderr
+                "expected {}, got {}\nstderr:\n{}",
+                test.invocation.exit_code, outcome.exit, outcome.stderr
             ),
         );
     }
@@ -199,7 +230,7 @@ mod tests {
         Outcome {
             stdout: stdout.into(),
             stderr: stderr.into(),
-            code: Some(0),
+            exit: Exit::Code(0),
         }
     }
 
@@ -207,6 +238,18 @@ mod tests {
         let tests = parse("t.md", text, "echo").unwrap();
         let pairs: Vec<_> = tests.iter().zip(outcomes).collect();
         blessed(text, &pairs)
+    }
+
+    #[test]
+    fn commands_get_an_empty_home_of_their_own() {
+        let text = "# A\n\n```console\n$ sh -c 'test -d \"$HOME\" && test -z \"$(ls -A \"$HOME\")\" && test \"$HOME\" != \"$PWD\"'\n```\n";
+        let tests = parse("t.md", text, "sh").unwrap();
+        let config = Config {
+            program: "sh",
+            bin: Path::new("/bin/sh"),
+        };
+        let outcome = execute(&tests[0], &config);
+        assert_eq!(outcome.exit, Exit::Code(0), "{}", outcome.stderr);
     }
 
     #[test]
