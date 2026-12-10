@@ -48,9 +48,12 @@ def pytest_configure(config: pytest.Config) -> None:
     if not name:
         raise pytest.UsageError("bizu_files is set, so bizu_program must be too")
     bin_setting = config.getini("bizu_bin")
-    bin_path = config.rootpath / bin_setting if bin_setting else shutil.which(name)
-    if bin_path is None:
+    found = config.rootpath / bin_setting if bin_setting else shutil.which(name)
+    if found is None:
         raise pytest.UsageError(f"bizu_program {name!r} is not on PATH; set bizu_bin")
+    # Commands run in a temporary directory, where a path found through a relative PATH
+    # entry would no longer resolve.
+    bin_path = Path(found).absolute()
     env = []
     for pair in config.getini("bizu_env"):
         key, sep, value = pair.partition("=")

@@ -1,3 +1,4 @@
+import os
 import textwrap
 
 import pytest
@@ -145,3 +146,16 @@ def test_other_markdown_is_ignored(project: pytest.Pytester) -> None:
     (project.path / "README.md").write_text("# Not a fixture\n\n```console\n$ cat\n```\n")
     result = project.runpytest()
     assert result.ret == pytest.ExitCode.NO_TESTS_COLLECTED
+
+
+def test_program_found_through_a_relative_path_entry(
+    project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = project.path / "bin" / "greet"
+    script.parent.mkdir()
+    script.write_text("#!/bin/sh\necho hello\n")
+    script.chmod(0o755)
+    project.makeini(INI.replace("echo", "greet"))
+    fixture(project, "good.md", PASSING.replace("$ echo hello", "$ greet"))
+    monkeypatch.setenv("PATH", f"bin:{os.environ['PATH']}")
+    project.runpytest().assert_outcomes(passed=1)
