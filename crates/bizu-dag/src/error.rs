@@ -13,18 +13,26 @@ pub enum Error {
     /// The requested target names a heading that the document does not contain.
     #[error("unknown heading #{0}")]
     UnknownTarget(String),
+    /// A job's config layers and overrides do not merge, interpolate or convert.
+    #[error("config of #{id}")]
+    Config {
+        id: HeadingId,
+        source: crate::config::ConfigError,
+    },
 }
 
 /// A paragraph that introduces a declaration list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Declaration {
     DependsOn,
+    Config,
 }
 
 impl Declaration {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::DependsOn => "Depends on:",
+            Self::Config => "Config:",
         }
     }
 }
@@ -74,6 +82,10 @@ pub enum ErrorKind {
     DeclarationWithoutHeading,
     #[error("{0} must be a standalone paragraph")]
     LabelNotStandalone(Declaration),
+    #[error("Config: requires a toml or json fence")]
+    ExpectedConfigFence,
+    #[error("invalid config: {0}")]
+    InvalidConfig(String),
     #[error("{0} requires a bullet list")]
     ExpectedBulletList(Declaration),
     #[error("repeated {0}")]

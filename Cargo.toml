@@ -11,6 +11,8 @@ rust-version = "1.95"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 dagr = "0.1.1"
+knf = { package = "knf-core", version = "0.10" }
+knf-convert = "0.10"
 libtest-mimic = "0.8"
 nix = { version = "0.30", features = ["poll", "process", "signal"] }
 pulldown-cmark = { version = "0.13", default-features = false }
