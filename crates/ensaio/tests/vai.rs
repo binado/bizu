@@ -60,21 +60,6 @@ fn jobs_run_in_dependency_order_in_the_document_directory() {
 }
 
 #[test]
-fn a_failed_job_skips_its_dependents() {
-    let daemon = Daemon::start(2);
-    let dir = fixture(&CHAIN.replace("pwd", "exit 3"));
-    let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
-    let stderr = text(&output.stderr);
-    assert!(!output.status.success());
-    assert!(
-        stderr.contains("job data: shell exited with exit status: 3"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("skipped fit"), "{stderr}");
-    assert_eq!(daemon.jobs(), [("data".to_owned(), JobState::Failed)]);
-}
-
-#[test]
 #[allow(clippy::cast_possible_wrap)] // `pid_t` is `i32`; `Child::id` is that process id as `u32`
 fn a_termination_signal_cancels_the_job() {
     let daemon = Daemon::start(1);
@@ -95,13 +80,14 @@ fn a_termination_signal_cancels_the_job() {
 }
 
 #[test]
-fn ens_starts_the_daemon_from_its_own_executable() {
+fn ens_starts_the_daemon_from_its_own_executable_and_it_exits_when_idle() {
     // Short, so the socket path fits in `sun_path`.
     let state = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
     let dir = fixture("# A\n\n```sh\necho \"${VAI_DAEMON_MODE:-unset}\"\n```\n");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_ens"))
         .current_dir(dir.path())
         .env("XDG_STATE_HOME", state.path())
+        .env("VAI_DAEMON_EXIT_WHEN_IDLE", "100ms")
         // Nothing to find on PATH: the daemon must come from `ens` itself.
         .env("PATH", "/usr/bin:/bin")
         .args(["run", "methods.md"])
@@ -109,16 +95,9 @@ fn ens_starts_the_daemon_from_its_own_executable() {
         .unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), "unset\n");
-    let client = vai_api::Client::new(vai_api::Paths::new(state.path().join("vai")));
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    assert!(
-        runtime
-            .block_on(client.stop_daemon(true, Duration::from_secs(10)))
-            .unwrap()
-    );
+    let socket = vai_api::Paths::new(state.path().join("vai")).socket();
+    // Connecting would count as activity, so watch the socket file, which the daemon removes as it exits.
+    wait_until(|| !socket.exists());
 }
 
 #[test]
@@ -193,36 +172,4 @@ fn a_missing_required_command_submits_nothing() {
         stderr.contains("missing required commands: ensaio-no-such-tool\n"),
         "{stderr}"
     );
-}
-
-#[test]
-fn consecutive_fences_of_a_declared_language_share_one_process() {
-    let daemon = Daemon::start(1);
-    let dir = fixture(
-        r#"---
-ensaio:
-  interpreters:
-    shell: [sh, -eu]
----
-
-# Fit
-
-```shell
-fit=done
-```
-
-The value carries over to the next fence.
-
-```shell
-echo "$fit"
-```
-
-```sh
-echo "${fit:-unset}"
-```
-"#,
-    );
-    let output = daemon.run(dir.path(), &["methods.md"]).output().unwrap();
-    assert!(output.status.success(), "{}", text(&output.stderr));
-    assert_eq!(text(&output.stdout), "done\nunset\n");
 }

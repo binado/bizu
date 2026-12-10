@@ -10,7 +10,7 @@ use std::path::Path;
 fn knf(path: &Path) -> datatest_stable::Result<()> {
     prova::run_file(
         path,
-        &prova::Config { program: "knf", bin: Path::new(env!("CARGO_BIN_EXE_knf")) },
+        &prova::Config { program: "knf", bin: Path::new(env!("CARGO_BIN_EXE_knf")), env: &[] },
     )
 }
 
@@ -26,7 +26,7 @@ The test target needs `harness = false` and a dev-dependency on `datatest-stable
 - The `console` block holds one `$ [NAME=VALUE ...] <program> <args>` line, with shell-style quoting, and an optional `? N` line for the expected exit code (default 0).
 - `` `stdout`: `` and `` `stderr`: `` followed by a fence give the exact expected output. An absent block means empty output.
 - Parsing is strict. Fences must not be indented, must be terminated and must be labelled. A test section holds exactly one `console` block and no subsections. Output blocks require a `console` block. Plain-text labels such as `Note:` are prose.
-- The command runs with a cleared environment (only `PATH`, the declared variables, and `HOME` set to a fresh empty directory), the temp directory as its working directory, and stdin closed. It fails its test if it runs longer than a minute.
+- The command runs with a cleared environment (only `PATH`, `HOME` set to a fresh empty directory, the variables of `Config::env`, and the declared variables), the temp directory as its working directory, and stdin closed. It fails its test if it runs longer than a minute.
 
 ## Environment
 
