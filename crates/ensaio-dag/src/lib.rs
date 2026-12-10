@@ -49,6 +49,8 @@ struct FenceAttrs {
     cpus: Option<NonZeroU32>,
     /// Run the fence with the interpreter of this language instead of its own.
     interpreter: Option<String>,
+    #[serde(default)]
+    fresh: bool,
 }
 
 /// The `ensaio:` frontmatter key.
@@ -59,6 +61,7 @@ struct Settings {
     #[serde(default)]
     interpreters: BTreeMap<String, InterpreterSpec>,
     cpus: Option<NonZeroU32>,
+    join_fences: Option<bool>,
     #[serde(default)]
     requires: Vec<String>,
     root: Option<String>,
@@ -83,6 +86,7 @@ struct Metadata {
     params: Params,
     languages: BTreeMap<String, Language>,
     cpus: NonZeroU32,
+    join_fences: bool,
     requires: Vec<String>,
     root: Option<HeadingId>,
 }
@@ -160,6 +164,7 @@ fn metadata(frontmatter: Option<&Frontmatter>) -> Result<Metadata, Error> {
         params,
         languages,
         cpus: settings.cpus.unwrap_or(NonZeroU32::MIN),
+        join_fences: settings.join_fences.unwrap_or(true),
         requires: settings.requires,
         root: settings.root.map(HeadingId::new),
     })
@@ -265,6 +270,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         params,
         languages,
         cpus: default_cpus,
+        join_fences,
         requires,
         root,
     } = metadata(doc.frontmatter())?;
@@ -281,6 +287,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                 skip,
                 cpus,
                 interpreter,
+                fresh,
             } = attrs
                 .deserialize()
                 .map_err(|e| fence_option(e).at(fence.span()))?;
@@ -294,6 +301,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                 script: fence.body().to_owned(),
                 line: line(fence.span()),
                 last: line(fence.span()),
+                fresh: fresh || !join_fences,
             })))
         }
     };

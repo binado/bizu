@@ -410,3 +410,28 @@ fn a_fence_can_pick_another_interpreter() {
     let message = error("# A\n```sh interpreter=zsh\ntrue\n```\n");
     assert!(message.contains("unknown interpreter zsh"), "{message}");
 }
+
+#[test]
+fn fresh_fences_and_join_fences_false_start_a_new_script() {
+    let names = |frontmatter: &str, second: &str| -> Vec<String> {
+        let book = parse(&format!(
+            "---\nensaio:\n  interpreters:\n    python: [python]\n{frontmatter}---\n# A\n```python\nx = 1\n```\n```{second}\nprint(x)\n```\n```python\nprint(2)\n```\n"
+        ))
+        .unwrap();
+        plan(&book, None, &Params::new())
+            .unwrap()
+            .jobs()
+            .flat_map(|(_, j)| j.blocks.iter().map(ensaio_dag::Block::name))
+            .collect()
+    };
+    // The default joins fences.
+    assert_eq!(names("  cpus: 1\n", "python"), ["fences at line 8 to 14"]);
+    assert_eq!(
+        names("  join_fences: true\n", "python fresh=true"),
+        ["fence at line 8", "fences at line 11 to 14"]
+    );
+    assert_eq!(
+        names("  join_fences: false\n", "python"),
+        ["fence at line 8", "fence at line 11", "fence at line 14"]
+    );
+}

@@ -74,6 +74,8 @@ pub struct Block {
     pub line: Line,
     /// The opening line of the last fence.
     pub last: Line,
+    /// Never joined to the block before it.
+    pub fresh: bool,
 }
 
 impl Block {
@@ -81,7 +83,10 @@ impl Block {
     /// fence's lines as far after the first fence as they are in the document, so line `n` of the
     /// script is document line `line + n`.
     pub(crate) fn join(&mut self, next: &Self) -> bool {
-        if !matches!(self.language, Language::Declared { .. }) || self.language != next.language {
+        if next.fresh
+            || !matches!(self.language, Language::Declared { .. })
+            || self.language != next.language
+        {
             return false;
         }
         if !self.script.is_empty() && !self.script.ends_with('\n') {
