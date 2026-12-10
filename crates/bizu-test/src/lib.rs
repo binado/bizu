@@ -58,30 +58,29 @@ impl Fixture {
     }
 }
 
-/// Runs each section of each `.md` file under `root` as its own libtest trial, then exits.
+/// Runs each section of each `.md` file in `root` as its own libtest trial, then exits.
 /// Call it from the `main` of a `harness = false` test target. With `MDTEST_UPDATE` set, each
 /// selected trial rewrites its section's expected output instead of checking it.
+///
+/// Subdirectories are not searched, so the file name, which starts each trial's name, is
+/// unique.
+///
+/// # Panics
+///
+/// If `root` cannot be read. A fixture that does not parse fails its own trial instead.
 pub fn main(root: impl AsRef<Path>, config: Config<'static>) -> ! {
+    let root = root.as_ref();
     let args = libtest_mimic::Arguments::from_args();
     let update = std::env::var_os("MDTEST_UPDATE").is_some();
-    let mut paths = Vec::new();
-    collect_fixtures(root.as_ref(), &mut paths);
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(root)
+        .unwrap_or_else(|e| panic!("cannot read fixture directory {}: {e}", root.display()))
+        .map(|entry| entry.expect("directory entry").path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "md"))
+        .collect();
     paths.sort();
     let trials = paths
         .into_iter()
         .flat_map(|path| harness::trials(path, config, update))
         .collect();
     libtest_mimic::run(&args, trials).exit()
-}
-
-fn collect_fixtures(dir: &Path, paths: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("cannot read fixture directory {}: {e}", dir.display()));
-    for path in entries.map(|entry| entry.expect("directory entry").path()) {
-        if path.is_dir() {
-            collect_fixtures(&path, paths);
-        } else if path.extension().is_some_and(|ext| ext == "md") {
-            paths.push(path);
-        }
-    }
 }

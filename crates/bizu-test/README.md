@@ -15,7 +15,7 @@ fn main() {
 }
 ```
 
-The test target needs `harness = false`. `main` collects every `.md` file under the directory, relative to the package root, and names each trial after its file and heading path, such as `cli.md - Help - Version`.
+The test target needs `harness = false`. `main` collects the `.md` files in the directory, relative to the package root and without searching subdirectories, and names each trial after its file and heading path, such as `cli.md - Help - Version`.
 
 Harnesses that drive tests one by one, such as the [pytest plugin](../bizu-test-py/README.md), use `Fixture`: `Fixture::read` parses a file, `check` runs one test and returns its mismatches, and `bless` returns the text with the chosen tests' expected output rewritten.
 
