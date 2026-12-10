@@ -40,15 +40,35 @@ pub(crate) struct Invocation {
     pub exit_code: i32,
 }
 
+/// One section with a console block.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Test {
-    pub name: String,
-    pub line: usize,
-    pub files: Vec<InputFile>,
-    pub invocation: Invocation,
-    pub console: Span,
-    pub stdout: Option<Expected>,
-    pub stderr: Option<Expected>,
+pub struct Test {
+    pub(crate) name: String,
+    pub(crate) parents: Vec<String>,
+    pub(crate) title: String,
+    pub(crate) line: usize,
+    pub(crate) files: Vec<InputFile>,
+    pub(crate) invocation: Invocation,
+    pub(crate) console: Span,
+    pub(crate) stdout: Option<Expected>,
+    pub(crate) stderr: Option<Expected>,
+}
+
+impl Test {
+    /// The file name and the heading path, joined by ` - `.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The headings from the outermost section down to this one.
+    pub fn headings(&self) -> impl Iterator<Item = &str> {
+        self.parents.iter().chain([&self.title]).map(String::as_str)
+    }
+
+    /// The 1-based line of the section's heading.
+    pub fn line(&self) -> usize {
+        self.line
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,13 +249,16 @@ fn finish(
             inherited.push(file.clone());
         }
     }
-    let name = std::iter::once(file_name.to_owned())
-        .chain(ancestors.iter().map(|s| s.title.clone()))
-        .chain([title])
+    let parents: Vec<String> = ancestors.iter().map(|s| s.title.clone()).collect();
+    let name = std::iter::once(file_name)
+        .chain(parents.iter().map(String::as_str))
+        .chain([title.as_str()])
         .collect::<Vec<_>>()
         .join(" - ");
     Ok(Some(Test {
         name,
+        parents,
+        title,
         line,
         files: inherited,
         invocation,

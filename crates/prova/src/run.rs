@@ -1,7 +1,7 @@
 //! Runs parsed tests against the configured binary and reports or rewrites expectations.
 
 use crate::{
-    Config,
+    Config, Fixture,
     parse::{Expected, Test},
 };
 use ensaio_core::{Document, Span, fence};
@@ -92,10 +92,9 @@ pub(crate) fn mismatches(file: &str, test: &Test, outcome: &Outcome) -> Vec<Stri
     let mut failures = Vec::new();
     let mut fail = |what: &str, detail: String| {
         failures.push(format!(
-            "{file}:{line}: {name}\n{what} mismatch:\n{detail}\nrerun with MDTEST_FILTER='{title}'",
+            "{file}:{line}: {name}\n{what} mismatch:\n{detail}",
             line = test.line,
             name = test.name,
-            title = test.name.rsplit(" - ").next().unwrap_or(&test.name),
         ));
     };
 
@@ -186,24 +185,16 @@ pub(crate) fn blessed(text: &str, tests: &[(&Test, Outcome)]) -> String {
 }
 
 pub(crate) fn run_file(path: &Path, config: &Config) -> Result<(), Box<dyn std::error::Error>> {
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .expect("utf-8 name");
-    let text = std::fs::read_to_string(path)?;
-    let tests =
-        crate::parse::parse(name, &text, config.program).map_err(|e| format!("{name}: {e}"))?;
+    let fixture = Fixture::read(path, config.program)?;
     let filter = std::env::var("MDTEST_FILTER").ok();
-    let selected: Vec<&Test> = tests
+    let selected = fixture
+        .tests()
         .iter()
-        .filter(|t| filter.as_deref().is_none_or(|f| t.name.contains(f)))
-        .collect();
+        .filter(|t| filter.as_deref().is_none_or(|f| t.name.contains(f)));
 
     if std::env::var_os("MDTEST_UPDATE").is_some() {
-        let outcomes: Vec<(&Test, Outcome)> =
-            selected.iter().map(|t| (*t, execute(t, config))).collect();
-        let updated = blessed(&text, &outcomes);
-        if updated != text {
+        let updated = fixture.bless(selected, config);
+        if updated != fixture.text {
             std::fs::write(path, updated)?;
         }
         return Ok(());
@@ -211,7 +202,13 @@ pub(crate) fn run_file(path: &Path, config: &Config) -> Result<(), Box<dyn std::
 
     let mut failures = Vec::new();
     for test in selected {
-        failures.extend(mismatches(name, test, &execute(test, config)));
+        let rerun = format!("rerun with MDTEST_FILTER='{}'", test.title);
+        failures.extend(
+            fixture
+                .check(test, config)
+                .into_iter()
+                .map(|failure| format!("{failure}\n{rerun}")),
+        );
     }
     if failures.is_empty() {
         return Ok(());
@@ -219,7 +216,7 @@ pub(crate) fn run_file(path: &Path, config: &Config) -> Result<(), Box<dyn std::
     for failure in &failures {
         eprintln!("\n{failure}");
     }
-    Err(format!("{name}: {} section(s) failed", failures.len()).into())
+    Err(format!("{}: {} section(s) failed", fixture.name, failures.len()).into())
 }
 
 #[cfg(test)]
