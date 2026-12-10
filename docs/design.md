@@ -172,14 +172,14 @@ The frontmatter is therefore read before the grammar is built: `frontmatter → 
 
 ### bizu-test
 
-bizu-test keeps the public API of knf's mdtest (`run_file(path, &Config)`) and its fixture format. It owns:
+bizu-test keeps the fixture format of knf's mdtest. Its entry point, `main(root, Config)`, runs each section as its own libtest trial through libtest-mimic, so libtest's filter and flags select sections. It owns:
 
 - the labels `` `stdout` ``, `` `stderr` `` and input-file paths
 - the `$ … ` and `? N` console syntax (an optional `console exit=N` attribute is possible)
 - inheritance and overriding of files from parent sections
 - comparing output and producing diffs
 - the format of blessed blocks
-- `MDTEST_FILTER` and `MDTEST_UPDATE`, which keep their names so the workflow of knf and other users does not change
+- `MDTEST_UPDATE`, which keeps its name so the workflow of knf and other users does not change. libtest's filter replaces `MDTEST_FILTER`.
 
 It runs strict with no ignores, so unlabelled fences are errors without any check of its own. Each test becomes one `Step` with a single `Argv`, a cleared environment, captured output, and a temp directory as its working directory.
 
@@ -224,7 +224,7 @@ The project began as roda, was renamed to ensaio before the crate split, and bec
 | `.ensaio/` state directory | `.bizu/` |
 | knf's `mdtest` harness, first ported as `prova` | `bizu-test`, with the pytest plugin `pytest-bizu` |
 
-`bizu`, `bizu-test` and `pytest-bizu` were free on crates.io and PyPI as of 2026-12-10. The fixture environment variables keep knf's names, `MDTEST_FILTER` and `MDTEST_UPDATE`.
+`bizu`, `bizu-test` and `pytest-bizu` were free on crates.io and PyPI as of 2026-12-10. `MDTEST_UPDATE` keeps knf's name.
 
 ## Open questions
 

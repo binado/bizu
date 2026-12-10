@@ -1,13 +1,13 @@
 //! Runs parsed tests against the configured binary and reports or rewrites expectations.
 
 use crate::{
-    Config, Fixture,
+    Config,
     parse::{Expected, Test},
 };
 use bizu_core::{Document, Span, fence};
 use bizu_exec::{Cmd, Env, Output, Runner, Status, Stdin, Step};
 use similar::TextDiff;
-use std::{ffi::OsString, fmt, path::Path, time::Duration};
+use std::{ffi::OsString, fmt, time::Duration};
 
 /// How long one command may run before it fails its test.
 const TIMEOUT: Duration = Duration::from_mins(1);
@@ -184,41 +184,6 @@ pub(crate) fn blessed(text: &str, tests: &[(&Test, Outcome)]) -> String {
     rewriter.finish()
 }
 
-pub(crate) fn run_file(path: &Path, config: &Config) -> Result<(), Box<dyn std::error::Error>> {
-    let fixture = Fixture::read(path, config.program)?;
-    let filter = std::env::var("MDTEST_FILTER").ok();
-    let selected = fixture
-        .tests()
-        .iter()
-        .filter(|t| filter.as_deref().is_none_or(|f| t.name.contains(f)));
-
-    if std::env::var_os("MDTEST_UPDATE").is_some() {
-        let updated = fixture.bless(selected, config);
-        if updated != fixture.text {
-            std::fs::write(path, updated)?;
-        }
-        return Ok(());
-    }
-
-    let mut failures = Vec::new();
-    for test in selected {
-        let rerun = format!("rerun with MDTEST_FILTER='{}'", test.title);
-        failures.extend(
-            fixture
-                .check(test, config)
-                .into_iter()
-                .map(|failure| format!("{failure}\n{rerun}")),
-        );
-    }
-    if failures.is_empty() {
-        return Ok(());
-    }
-    for failure in &failures {
-        eprintln!("\n{failure}");
-    }
-    Err(format!("{}: {} section(s) failed", fixture.name, failures.len()).into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,7 +209,7 @@ mod tests {
         let tests = parse("t.md", text, "sh").unwrap();
         let config = Config {
             program: "sh",
-            bin: Path::new("/bin/sh"),
+            bin: std::path::Path::new("/bin/sh"),
             env: &[],
         };
         let outcome = execute(&tests[0], &config);

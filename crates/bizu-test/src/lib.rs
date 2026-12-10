@@ -1,13 +1,15 @@
 //! Markdown fixture harness: each section of a `.md` file is a command-line test.
 //! See the crate README for the format.
 
+mod harness;
 mod parse;
 mod run;
 
 pub use parse::Test;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The binary under test.
+#[derive(Clone, Copy)]
 pub struct Config<'a> {
     /// Name expected after `$ ` in console blocks, e.g. `knf`.
     pub program: &'a str,
@@ -56,8 +58,30 @@ impl Fixture {
     }
 }
 
-/// Runs every selected section of the fixture at `path`, or rewrites its expected output
-/// when `MDTEST_UPDATE` is set.
-pub fn run_file(path: &Path, config: &Config) -> Result<(), Box<dyn std::error::Error>> {
-    run::run_file(path, config)
+/// Runs each section of each `.md` file under `root` as its own libtest trial, then exits.
+/// Call it from the `main` of a `harness = false` test target. With `MDTEST_UPDATE` set, each
+/// selected trial rewrites its section's expected output instead of checking it.
+pub fn main(root: impl AsRef<Path>, config: Config<'static>) -> ! {
+    let args = libtest_mimic::Arguments::from_args();
+    let update = std::env::var_os("MDTEST_UPDATE").is_some();
+    let mut paths = Vec::new();
+    collect_fixtures(root.as_ref(), &mut paths);
+    paths.sort();
+    let trials = paths
+        .into_iter()
+        .flat_map(|path| harness::trials(path, config, update))
+        .collect();
+    libtest_mimic::run(&args, trials).exit()
+}
+
+fn collect_fixtures(dir: &Path, paths: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("cannot read fixture directory {}: {e}", dir.display()));
+    for path in entries.map(|entry| entry.expect("directory entry").path()) {
+        if path.is_dir() {
+            collect_fixtures(&path, paths);
+        } else if path.extension().is_some_and(|ext| ext == "md") {
+            paths.push(path);
+        }
+    }
 }
