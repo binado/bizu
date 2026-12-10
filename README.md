@@ -32,6 +32,8 @@ bizu plan 'methods.md#figure-2'
 bizu run 'methods.md#main-results' --set MIN_COVERAGE=0.90
 ```
 
+`bizu config 'methods.md#heading'` prints a job's resolved config (see [Config](#config)).
+
 `bizu list` shows each selectable heading with its fragment, the first sentence of its description, and its direct dependencies. Tree guides follow the Markdown heading hierarchy. In a terminal, titles are highlighted and long lines wrap with their guides. Use `bizu list methods.md --verbose` (or `-v`) to show the file and line for each heading. `bizu help 'methods.md#heading'` prints the heading's full description and its dependencies. Without a fragment, `bizu help` behaves like `bizu list`.
 
 Use `bizu list methods.md --depth 1` (or `-d 1`) to show top-level headings and their immediate children. Top-level headings are at depth zero, and the default shows all levels. The depth limit applies to headings in the tree. Direct dependencies can still point to headings below the limit.
@@ -50,6 +52,7 @@ A file target runs the whole document. A heading target runs its selected jobs a
 - If a fence starts work in the background, use `wait` in that fence. Bizu stops remaining processes in the job’s process group when the job ends.
 - Describe a section with a plain paragraph directly under its heading. `bizu list` and `bizu help` show it as plain text: code and link text stay, emphasis markers and link destinations go. A paragraph after a fence, label, list or other block is ordinary prose, not a description.
 - Write `Depends on:` as a paragraph followed by a bullet list of heading links. Link to a group to select its runnable descendants, or collect links under a dependency-only heading to define an aggregate.
+- `Config:` before a `toml` or `json` fence adds a layer to the config of the section's jobs (see [Config](#config)).
 - `Produces:` and `For each:` are reserved labels. Using either is an error.
 - On `SIGINT`, `SIGTERM`, or `SIGHUP`, Bizu cancels its submitted jobs in vai and exits with 128 plus the signal number. Hangups stay ignored under `nohup`.
 
@@ -78,6 +81,48 @@ bizu:
 - `cpus` is how many CPUs each job reserves in vai, 1 by default. A fence can ask for more with `cpus=N` (e.g. `python cpus=8`), and a job reserves the most that any of its fences asks for.
 - `requires` lists commands that must be on `PATH` before `bizu run` submits anything. A parameter named `PATH` changes where Bizu looks. A name with a slash is a path from the document directory.
 - `root` names a heading, by its fragment, whose subtree holds the tasks. Everything outside it is plain Markdown: its fences never run and its labels are prose, which lets a README keep install snippets next to a `# Tasks` section. `bizu list` and file targets cover only the root and its subsections, and a `Depends on:` link out of the root is an error.
+
+## Config
+
+A `Config:` label before a `toml` or `json` fence gives a heading a config layer. A job's config is every layer from its outermost heading down to its own section, merged with [knf](https://github.com/binado/knf): objects merge key by key, and arrays and scalars from an inner layer replace outer ones.
+
+````md
+# Methods
+
+Config:
+
+```toml
+seed = 42
+data_dir = "data/${env:RUN}"
+
+[solver]
+steps = 10_000
+```
+
+## Fit the model
+
+```bash
+python fit.py
+```
+
+## Pilot fit
+
+Config:
+
+```toml
+solver.steps = 100
+```
+
+```bash
+python fit.py --out pilot/
+```
+````
+
+- Before `bizu run` submits anything, it writes each job's config to `.bizu/config/<fragment>.toml` (or `.json`) and sets `KNF_CONFIG_PATH` to that file for the job. Scripts read the file, or call `knf.config()` from the [knf Python package](https://pypi.org/project/pyknf/). A job with no layer gets no `KNF_CONFIG_PATH`. The file stays after the run as a record of what the job used.
+- The innermost layer decides the format of the file.
+- `-c FILE` merges a `.toml` or `.json` file over the config of every selected job that has one, and `-c KEY.PATH=VALUE` sets one key. An argument with `=` is a key, and anything else is a file. They apply in order, after every layer. A value is parsed in the job's format and falls back to a string. `-c` without a selected job that has a config is an error.
+- References resolve after the merge: `${key.path}` reads the merged config and `${env:NAME}` reads the parameters, then the environment. A whole-string reference keeps the value's type. Write `$$` for a literal `$`. A reference that does not resolve stops the run before any job starts.
+- `bizu config 'methods.md#pilot-fit'` prints the resolved config of a job and accepts the same `-c` and `--set` options as `bizu run`.
 
 ## Document syntax
 

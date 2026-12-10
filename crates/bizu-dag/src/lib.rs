@@ -1,11 +1,13 @@
 //! The methods grammar: sections whose shell fences run in dependency order.
+mod config;
 mod error;
 mod plan;
 mod runbook;
 
 pub use bizu_core::HeadingId;
+pub use config::{Format, Layer, Override, Resolved};
 pub use error::{Declaration, Error, ErrorKind};
-pub use plan::{Job, JobIndex, Plan, plan};
+pub use plan::{CONFIG_DIR, Job, JobIndex, Plan, plan};
 pub use runbook::{Block, Language, Line, Params, Runbook, Section, Shell};
 
 use bizu_core::{
@@ -39,6 +41,7 @@ enum Decl {
     /// A fence that runs, or `None` for one marked `skip=true`.
     Run(Option<Block>),
     DependsOn(Vec<Dependency>),
+    Config(Layer),
 }
 
 #[derive(Deserialize)]
@@ -214,6 +217,25 @@ fn dependency(inlines: &[Inline], line: Line) -> Result<Dependency, ErrorKind> {
     })
 }
 
+/// The `toml` or `json` fence after a `Config:` label.
+fn config(annotated: &Annotated) -> Result<Layer, Fault> {
+    let span = annotated.label_span();
+    let Some(Node::Fence(fence)) = annotated.target() else {
+        return Err(ErrorKind::ExpectedConfigFence.at(span));
+    };
+    let format = fence
+        .lang()
+        .and_then(Format::from_lang)
+        .ok_or_else(|| ErrorKind::ExpectedConfigFence.at(span))?;
+    let attrs = fence
+        .attrs()
+        .map_err(|e| fence_option(e).at(fence.span()))?;
+    if let Some((key, _)) = attrs.iter().next() {
+        return Err(ErrorKind::UnknownFenceOption(key.to_owned()).at(fence.span()));
+    }
+    Layer::parse(format, fence.body()).map_err(|e| ErrorKind::InvalidConfig(e).at(fence.span()))
+}
+
 /// Build one declaration from the inline content of each item of the list after a label.
 fn items<T>(
     annotated: &Annotated,
@@ -311,6 +333,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         .label("Depends on:", |a| {
             items(a, Declaration::DependsOn, &line, dependency).map(Decl::DependsOn)
         })
+        .label("Config:", |a| config(a).map(Decl::Config))
         .ignore(Pattern::any_fence());
     let grammar = RESERVED.into_iter().fold(grammar, |grammar, label| {
         grammar.label(label, move |a| {
@@ -333,8 +356,11 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
             .lines()
             .map(str::trim)
             .find_map(|l| {
-                if l == Declaration::DependsOn.as_str() {
-                    Some(ErrorKind::LabelNotStandalone(Declaration::DependsOn))
+                if let Some(label) = [Declaration::DependsOn, Declaration::Config]
+                    .into_iter()
+                    .find(|d| d.as_str() == l)
+                {
+                    Some(ErrorKind::LabelNotStandalone(label))
                 } else {
                     RESERVED
                         .into_iter()
@@ -381,6 +407,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                         line: line(heading.span()),
                         blocks: vec![],
                         dependencies: vec![],
+                        config: None,
                     });
                 }
                 continue;
@@ -401,7 +428,17 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                 section.blocks.push(block);
                 None
             }
-            (Decl::DependsOn(_), None) => Some(ErrorKind::DeclarationWithoutHeading),
+            (Decl::DependsOn(_) | Decl::Config(_), None) => {
+                Some(ErrorKind::DeclarationWithoutHeading)
+            }
+            (Decl::Config(layer), Some(section)) => {
+                if section.config.is_none() {
+                    section.config = Some(layer);
+                    None
+                } else {
+                    Some(ErrorKind::RepeatedLabel(Declaration::Config))
+                }
+            }
             (Decl::DependsOn(deps), Some(section)) => {
                 if section.dependencies.is_empty() {
                     section.dependencies = deps;

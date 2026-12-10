@@ -1,6 +1,6 @@
 use crate::vai::Vai;
 use anyhow::{Result, bail};
-use bizu_dag::{Job, Plan};
+use bizu_dag::{CONFIG_DIR, Job, Override, Plan};
 use bizu_exec::{Finished, Runner, Signal, Status};
 use std::{
     env,
@@ -70,15 +70,33 @@ fn missing<'p>(plan: &'p Plan, dir: &Path) -> Vec<&'p str> {
         .collect()
 }
 
-/// Run every job of `plan` through the vai daemon. Each job is submitted once its prerequisites
+/// Resolve the config of every job that has one and write it where the job will look.
+fn write_configs(plan: &Plan, overrides: &[Override], dir: &Path) -> Result<()> {
+    let mut created = false;
+    for (index, job) in plan.jobs() {
+        let (Some(resolved), Some(path)) = (plan.config(index, overrides)?, job.config_path(dir))
+        else {
+            continue;
+        };
+        if !created {
+            fs::create_dir_all(dir.join(CONFIG_DIR))?;
+            created = true;
+        }
+        fs::write(&path, resolved.text)?;
+    }
+    Ok(())
+}
+
+/// Run every job of `plan` through the vai daemon, with each job's config written first. Each job is submitted once its prerequisites
 /// have succeeded, and the daemon's CPU budget decides how many run at once. After a failure no
 /// further job is submitted.
-pub fn run(plan: &Plan, dir: &Path) -> Result<RunOutcome> {
+pub fn run(plan: &Plan, overrides: &[Override], dir: &Path) -> Result<RunOutcome> {
     let missing = missing(plan, dir);
     if !missing.is_empty() {
         bail!("missing required commands: {}", missing.join(", "));
     }
     let state = private_dir(dir)?;
+    write_configs(plan, overrides, dir)?;
     let all: Vec<&Job> = plan.jobs().map(|(_, job)| job).collect();
     let (steps, dag) = plan.steps(dir);
     let vai = Vai::from_env()?;

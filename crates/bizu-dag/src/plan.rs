@@ -1,5 +1,6 @@
 use crate::{
     HeadingId,
+    config::{Layer, Override, Resolved, resolve},
     error::{Error, ErrorKind},
     runbook::{Block, Line, Params, Runbook, Section},
 };
@@ -8,8 +9,11 @@ use dagr::{Dag, Node, WouldCycle};
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU32,
-    path::Path,
+    path::{Path, PathBuf},
 };
+
+/// Where `bizu run` writes each job's resolved config, from the document directory.
+pub const CONFIG_DIR: &str = ".bizu/config";
 
 /// The position of a job in the [`Plan`] that issued it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -22,10 +26,18 @@ pub struct Job {
     pub blocks: Vec<Block>,
     /// CPUs the job reserves: the most that any of its fences asks for.
     pub cpus: NonZeroU32,
+    /// The `Config:` fences of the job's section and its ancestors, outermost first.
+    pub layers: Vec<Layer>,
 }
 
 impl Job {
-    fn new(section: &Section) -> Self {
+    fn new(sections: &[Section], index: usize) -> Self {
+        let section = &sections[index];
+        let mut layers: Vec<Layer> =
+            std::iter::successors(Some(section), |s| s.parent.map(|p| &sections[p]))
+                .filter_map(|s| s.config.clone())
+                .collect();
+        layers.reverse();
         let mut blocks: Vec<Block> = vec![];
         for block in &section.blocks {
             if !blocks.last_mut().is_some_and(|last| last.join(block)) {
@@ -41,7 +53,17 @@ impl Job {
                 .max()
                 .unwrap_or(NonZeroU32::MIN),
             blocks,
+            layers,
         }
+    }
+
+    /// The file that holds the job's resolved config when it runs from `dir`, if it has one.
+    pub fn config_path(&self, dir: &Path) -> Option<PathBuf> {
+        let format = self.layers.last()?.format;
+        Some(
+            dir.join(CONFIG_DIR)
+                .join(format!("{}.{}", self.id, format.extension())),
+        )
     }
 }
 
@@ -104,9 +126,28 @@ impl Plan {
         edges
     }
 
+    /// The job's layers merged, then `overrides` over them, with references resolved against
+    /// the parameters and the process environment. `None` when the job has no `Config:` layer.
+    ///
+    /// # Panics
+    ///
+    /// May panic for an index from another plan.
+    pub fn config(
+        &self,
+        index: JobIndex,
+        overrides: &[Override],
+    ) -> Result<Option<Resolved>, Error> {
+        let job = self.job(index);
+        resolve(&job.layers, overrides, &self.params).map_err(|source| Error::Config {
+            id: job.id.clone(),
+            source,
+        })
+    }
+
     /// One step per job, in the order of [`jobs`](Self::jobs), and the graph of prerequisites
     /// whose node `i` is step `i`. Each fence runs in `dir` with the parameters set over the
-    /// inherited environment.
+    /// inherited environment, and `KNF_CONFIG_PATH` set to [`Job::config_path`] when the job
+    /// has a config.
     pub fn steps(&self, dir: &Path) -> (Vec<Step>, &Dag) {
         let env: Vec<_> = self
             .params
@@ -117,16 +158,19 @@ impl Plan {
             .jobs
             .iter()
             .map(|job| {
-                job.blocks.iter().fold(
-                    Step::new(dir).env(Env::Inherit(env.clone())),
-                    |step, block| {
+                let mut env = env.clone();
+                if let Some(path) = job.config_path(dir) {
+                    env.push(("KNF_CONFIG_PATH".into(), path.into()));
+                }
+                job.blocks
+                    .iter()
+                    .fold(Step::new(dir).env(Env::Inherit(env)), |step, block| {
                         step.command(Cmd::Script {
                             interpreter: block.language.interpreter(),
                             body: block.script.clone(),
                             name: block.name(),
                         })
-                    },
-                )
+                    })
             })
             .collect();
         (steps, &self.dag)
@@ -269,7 +313,7 @@ pub fn plan(book: &Runbook, fragment: Option<&str>, overrides: &Params) -> Resul
     let (dag, positions) = all.subgraph(selected);
     let jobs = positions
         .iter()
-        .map(|node| Job::new(&sections[node.index()]))
+        .map(|node| Job::new(sections, node.index()))
         .collect();
     Ok(Plan {
         params,

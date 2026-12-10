@@ -1,4 +1,5 @@
 use crate::HeadingId;
+use crate::config::Layer;
 use crate::error::{Error, ErrorKind};
 use bizu_exec::Interpreter;
 use std::{collections::BTreeMap, fmt, num::NonZeroU32};
@@ -127,6 +128,7 @@ pub struct Section {
     pub(crate) line: Line,
     pub(crate) blocks: Vec<Block>,
     pub(crate) dependencies: Vec<Dependency>,
+    pub(crate) config: Option<Layer>,
 }
 
 impl Section {
@@ -150,6 +152,11 @@ impl Section {
     /// The parent heading's index in [`Runbook::sections`].
     pub fn parent_index(&self) -> Option<usize> {
         self.parent
+    }
+
+    /// The section's own `Config:` fence, without the layers of its ancestors.
+    pub fn config(&self) -> Option<&Layer> {
+        self.config.as_ref()
     }
 
     /// Headings this section declares with `Depends on:`, in document order.
