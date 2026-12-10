@@ -1,20 +1,22 @@
 //! The methods grammar: sections whose shell fences run in dependency order.
 mod config;
 mod error;
+mod markers;
 mod plan;
 mod runbook;
 
 pub use bizu_core::HeadingId;
 pub use config::{Format, Layer, Override, Resolved};
-pub use error::{Declaration, Error, ErrorKind};
+pub use error::{Error, ErrorKind};
+pub use markers::Marker;
 pub use plan::{Job, JobIndex, Plan, plan};
 pub use runbook::{Block, Language, Line, Params, Runbook, Section, Shell};
 
 use bizu_core::{
-    Annotated, AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern,
-    SectionId, Span,
+    AttrError, Document, Event, Fence, Frontmatter, Grammar, Inline, Node, Pattern, SectionId, Span,
 };
 use bizu_exec::Interpreter;
+use markers::{MarkerSettings, Markers};
 use runbook::Dependency;
 use serde::Deserialize;
 use std::{
@@ -23,7 +25,7 @@ use std::{
 };
 
 /// Labels kept for later versions of the grammar.
-const RESERVED: [&str; 2] = ["For each:", "Produces:"];
+pub(crate) const RESERVED: [&str; 2] = ["For each:", "Produces:"];
 
 /// A fault in the document body, located by span until the whole walk is done.
 struct Fault {
@@ -68,6 +70,8 @@ struct Settings {
     #[serde(default)]
     requires: Vec<String>,
     root: Option<String>,
+    #[serde(default)]
+    markers: MarkerSettings,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +96,7 @@ struct Metadata {
     join_fences: bool,
     requires: Vec<String>,
     root: Option<HeadingId>,
+    markers: Markers,
 }
 
 fn fence_option(error: AttrError) -> ErrorKind {
@@ -170,6 +175,10 @@ fn metadata(frontmatter: Option<&Frontmatter>) -> Result<Metadata, Error> {
         join_fences: settings.join_fences.unwrap_or(true),
         requires: settings.requires,
         root: settings.root.map(HeadingId::new),
+        markers: settings
+            .markers
+            .resolve()
+            .map_err(|kind| line.error(kind))?,
     })
 }
 
@@ -198,16 +207,16 @@ fn is_identifier(key: &str) -> bool {
 }
 
 /// The destination of a link that is the only content of its item.
-fn sole_link(inlines: &[Inline], label: Declaration) -> Result<&str, ErrorKind> {
+fn sole_link<'a>(inlines: &'a [Inline], marker: &Marker) -> Result<&'a str, ErrorKind> {
     match inlines {
         [Inline::Link { dest }] => Ok(dest),
         [Inline::Link { .. }, ..] => Err(ErrorKind::ExpectedOneLink),
-        _ => Err(ErrorKind::InvalidItem(label)),
+        _ => Err(ErrorKind::InvalidItem(marker.clone())),
     }
 }
 
-fn dependency(inlines: &[Inline], line: Line) -> Result<Dependency, ErrorKind> {
-    let target = sole_link(inlines, Declaration::DependsOn)?
+fn dependency(inlines: &[Inline], marker: &Marker, line: Line) -> Result<Dependency, ErrorKind> {
+    let target = sole_link(inlines, marker)?
         .strip_prefix('#')
         .filter(|s| !s.is_empty())
         .ok_or(ErrorKind::ExpectedHeadingLink)?;
@@ -217,16 +226,16 @@ fn dependency(inlines: &[Inline], line: Line) -> Result<Dependency, ErrorKind> {
     })
 }
 
-/// The `toml` or `json` fence after a `Config:` label.
-fn config(annotated: &Annotated) -> Result<Layer, Fault> {
-    let span = annotated.label_span();
-    let Some(Node::Fence(fence)) = annotated.target() else {
-        return Err(ErrorKind::ExpectedConfigFence.at(span));
+/// The `toml` or `json` fence of the config marker at `span`.
+fn config(target: Option<&Node>, span: Span, marker: &Marker) -> Result<Layer, Fault> {
+    let expected = || ErrorKind::ExpectedConfigFence(marker.clone()).at(span);
+    let Some(Node::Fence(fence)) = target else {
+        return Err(expected());
     };
     let format = fence
         .lang()
         .and_then(Format::from_lang)
-        .ok_or_else(|| ErrorKind::ExpectedConfigFence.at(span))?;
+        .ok_or_else(expected)?;
     let attrs = fence
         .attrs()
         .map_err(|e| fence_option(e).at(fence.span()))?;
@@ -236,16 +245,16 @@ fn config(annotated: &Annotated) -> Result<Layer, Fault> {
     Layer::parse(format, fence.body()).map_err(|e| ErrorKind::InvalidConfig(e).at(fence.span()))
 }
 
-/// Build one declaration from the inline content of each item of the list after a label.
-fn items<T>(
-    annotated: &Annotated,
-    label: Declaration,
+/// One dependency from each item of the bullet list of the depends marker at `span`.
+fn dependencies(
+    target: Option<&Node>,
+    span: Span,
+    marker: &Marker,
     line: &impl Fn(Span) -> Line,
-    build: fn(&[Inline], Line) -> Result<T, ErrorKind>,
-) -> Result<Vec<T>, Fault> {
-    let list = match annotated.target() {
+) -> Result<Vec<Dependency>, Fault> {
+    let list = match target {
         Some(Node::List(list)) if !list.ordered() => list,
-        _ => return Err(ErrorKind::ExpectedBulletList(label).at(annotated.label_span())),
+        _ => return Err(ErrorKind::ExpectedBulletList(marker.clone()).at(span)),
     };
     list.items()
         .iter()
@@ -253,7 +262,8 @@ fn items<T>(
             if item.has_extra_blocks() {
                 return Err(ErrorKind::ExtraItemContent.at(item.span()));
             }
-            build(item.inlines(), line(item.span())).map_err(|kind| kind.at(item.span()))
+            dependency(item.inlines(), marker, line(item.span()))
+                .map_err(|kind| kind.at(item.span()))
         })
         .collect()
 }
@@ -280,6 +290,35 @@ fn scope(doc: &Document, root: Option<&HeadingId>) -> Result<BTreeMap<SectionId,
     }
 }
 
+/// Add `decl` to `section`, or say why it does not fit there.
+fn apply(decl: Decl, section: Option<&mut Section>, markers: &Markers) -> Option<ErrorKind> {
+    match (decl, section) {
+        (Decl::Run(None), _) => None,
+        (Decl::Run(Some(_)), None) => Some(ErrorKind::FenceWithoutHeading),
+        (Decl::Run(Some(block)), Some(section)) => {
+            section.blocks.push(block);
+            None
+        }
+        (Decl::DependsOn(_) | Decl::Config(_), None) => Some(ErrorKind::DeclarationWithoutHeading),
+        (Decl::Config(layer), Some(section)) => {
+            if section.config.is_none() {
+                section.config = Some(layer);
+                None
+            } else {
+                Some(ErrorKind::RepeatedLabel(markers.config.clone()))
+            }
+        }
+        (Decl::DependsOn(deps), Some(section)) => {
+            if section.dependencies.is_empty() {
+                section.dependencies = deps;
+                None
+            } else {
+                Some(ErrorKind::RepeatedLabel(markers.depends.clone()))
+            }
+        }
+    }
+}
+
 /// Read top-level method sections. Fences in languages without an interpreter, `skip=true`
 /// fences, and everything outside the `root` heading are documentation.
 #[allow(clippy::too_many_lines)] // the document walk is one pass; splitting it is a larger refactor
@@ -293,6 +332,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         join_fences,
         requires,
         root,
+        markers,
     } = metadata(doc.frontmatter())?;
     let scope = scope(&doc, root.as_ref())?;
 
@@ -330,11 +370,20 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         .fold(Grammar::new(), |grammar, lang| {
             grammar.fence(lang, run(lang))
         })
-        .label("Depends on:", |a| {
-            items(a, Declaration::DependsOn, &line, dependency).map(Decl::DependsOn)
-        })
-        .label("Config:", |a| config(a).map(Decl::Config))
         .ignore(Pattern::any_fence());
+    let markers = &markers;
+    let grammar = match markers.depends.label() {
+        Some(label) => grammar.label(label, |a| {
+            dependencies(a.target(), a.label_span(), &markers.depends, &line).map(Decl::DependsOn)
+        }),
+        None => grammar,
+    };
+    let grammar = match markers.config.label() {
+        Some(label) => grammar.label(label, |a| {
+            config(a.target(), a.label_span(), &markers.config).map(Decl::Config)
+        }),
+        None => grammar,
+    };
     let grammar = RESERVED.into_iter().fold(grammar, |grammar, label| {
         grammar.label(label, move |a| {
             Err(ErrorKind::Reserved(label).at(a.label_span()))
@@ -356,11 +405,11 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
             .lines()
             .map(str::trim)
             .find_map(|l| {
-                if let Some(label) = [Declaration::DependsOn, Declaration::Config]
+                if let Some(marker) = [&markers.depends, &markers.config]
                     .into_iter()
-                    .find(|d| d.as_str() == l)
+                    .find(|m| m.label() == Some(l))
                 {
-                    Some(ErrorKind::LabelNotStandalone(label))
+                    Some(ErrorKind::LabelNotStandalone(marker.clone()))
                 } else {
                     RESERVED
                         .into_iter()
@@ -377,10 +426,12 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         sections: vec![],
     };
     let mut index = BTreeMap::new();
+    // Marker headings, whose content belongs to the section above them.
+    let mut marker_headings: BTreeMap<SectionId, &Marker> = BTreeMap::new();
     // The walk matches a section's own nodes right after entering it, before any subsection.
     let mut current = None;
     for event in doc.walk(&grammar) {
-        let inside = current.is_some_and(|id| scope[&id]);
+        let inside = current.is_some_and(|id| scope[&id] && !marker_headings.contains_key(&id));
         let (section, span, decl) = match event {
             Err(fault) => {
                 if inside {
@@ -394,6 +445,46 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
                     continue;
                 }
                 let section = doc.section(id);
+                if let (Some(&marker), Some(heading)) = (
+                    section.parent().and_then(|p| marker_headings.get(&p)),
+                    section.heading(),
+                ) {
+                    let fault = ErrorKind::MarkerWithSubheadings(marker.clone());
+                    faults.push(fault.at(heading.span()));
+                    continue;
+                }
+                let marker = section.heading().and_then(|heading| {
+                    [&markers.depends, &markers.config]
+                        .into_iter()
+                        .find(|m| m.is_heading(heading.title()))
+                        .map(|m| (heading, m))
+                });
+                if let Some((heading, marker)) = marker {
+                    marker_headings.insert(id, marker);
+                    let span = heading.span();
+                    let mut content = section
+                        .nodes()
+                        .iter()
+                        .filter(|n| !matches!(n, Node::Paragraph(_) | Node::Prose(_)));
+                    let target = content.next();
+                    if let Some(extra) = content.next() {
+                        faults.push(ErrorKind::ExtraMarkerContent(marker.clone()).at(extra.span()));
+                        continue;
+                    }
+                    let decl = if marker == &markers.depends {
+                        dependencies(target, span, marker, &line).map(Decl::DependsOn)
+                    } else {
+                        config(target, span, marker).map(Decl::Config)
+                    };
+                    let parent = section.parent().and_then(|p| index.get(&p).copied());
+                    let fault = match decl {
+                        Ok(decl) => apply(decl, parent.map(|i| &mut book.sections[i]), markers)
+                            .map(|kind| kind.at(span)),
+                        Err(fault) => Some(fault),
+                    };
+                    faults.extend(fault);
+                    continue;
+                }
                 if let Some(heading) = section.heading() {
                     index.insert(id, book.sections.len());
                     book.sections.push(Section {
@@ -421,34 +512,7 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
             }) => (section, span, node),
         };
         let section = index.get(&section).map(|&i| &mut book.sections[i]);
-        let fault = match (decl, section) {
-            (Decl::Run(None), _) => None,
-            (Decl::Run(Some(_)), None) => Some(ErrorKind::FenceWithoutHeading),
-            (Decl::Run(Some(block)), Some(section)) => {
-                section.blocks.push(block);
-                None
-            }
-            (Decl::DependsOn(_) | Decl::Config(_), None) => {
-                Some(ErrorKind::DeclarationWithoutHeading)
-            }
-            (Decl::Config(layer), Some(section)) => {
-                if section.config.is_none() {
-                    section.config = Some(layer);
-                    None
-                } else {
-                    Some(ErrorKind::RepeatedLabel(Declaration::Config))
-                }
-            }
-            (Decl::DependsOn(deps), Some(section)) => {
-                if section.dependencies.is_empty() {
-                    section.dependencies = deps;
-                    None
-                } else {
-                    Some(ErrorKind::RepeatedLabel(Declaration::DependsOn))
-                }
-            }
-        };
-        faults.extend(fault.map(|kind| kind.at(span)));
+        faults.extend(apply(decl, section, markers).map(|kind| kind.at(span)));
     }
     // Report the first fault in the document, as a single pass would.
     faults.sort_by_key(|fault| fault.span.start());

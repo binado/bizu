@@ -1,5 +1,4 @@
-use crate::{HeadingId, runbook::Line};
-use std::fmt;
+use crate::{HeadingId, markers::Marker, runbook::Line};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -19,28 +18,6 @@ pub enum Error {
         id: HeadingId,
         source: crate::config::ConfigError,
     },
-}
-
-/// A paragraph that introduces a declaration list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Declaration {
-    DependsOn,
-    Config,
-}
-
-impl Declaration {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::DependsOn => "Depends on:",
-            Self::Config => "Config:",
-        }
-    }
-}
-
-impl fmt::Display for Declaration {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -81,17 +58,23 @@ pub enum ErrorKind {
     #[error("declaration needs a heading")]
     DeclarationWithoutHeading,
     #[error("{0} must be a standalone paragraph")]
-    LabelNotStandalone(Declaration),
-    #[error("Config: requires a toml or json fence")]
-    ExpectedConfigFence,
+    LabelNotStandalone(Marker),
+    #[error("{0} requires a toml or json fence")]
+    ExpectedConfigFence(Marker),
+    #[error("invalid marker {0}")]
+    InvalidMarker(Marker),
+    #[error("{0} must hold one fence or list and no other blocks")]
+    ExtraMarkerContent(Marker),
+    #[error("{0} cannot have subheadings")]
+    MarkerWithSubheadings(Marker),
     #[error("invalid config: {0}")]
     InvalidConfig(String),
     #[error("{0} requires a bullet list")]
-    ExpectedBulletList(Declaration),
+    ExpectedBulletList(Marker),
     #[error("repeated {0}")]
-    RepeatedLabel(Declaration),
+    RepeatedLabel(Marker),
     #[error("invalid {0} item")]
-    InvalidItem(Declaration),
+    InvalidItem(Marker),
     #[error("extra content in declaration item")]
     ExtraItemContent,
     #[error("expected one link per item")]
