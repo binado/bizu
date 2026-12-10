@@ -47,6 +47,8 @@ struct FenceAttrs {
     #[serde(default)]
     skip: bool,
     cpus: Option<NonZeroU32>,
+    /// Run the fence with the interpreter of this language instead of its own.
+    interpreter: Option<String>,
 }
 
 /// The `ensaio:` frontmatter key.
@@ -268,14 +270,24 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
     } = metadata(doc.frontmatter())?;
     let scope = scope(&doc, root.as_ref())?;
 
-    let run = |language: Language| {
+    let declared = &languages;
+    let run = |own: &str| {
+        let own = own.to_owned();
         move |fence: &Fence| -> Result<Decl, Fault> {
             let attrs = fence
                 .attrs()
                 .map_err(|e| fence_option(e).at(fence.span()))?;
-            let FenceAttrs { skip, cpus } = attrs
+            let FenceAttrs {
+                skip,
+                cpus,
+                interpreter,
+            } = attrs
                 .deserialize()
                 .map_err(|e| fence_option(e).at(fence.span()))?;
+            let name = interpreter.unwrap_or_else(|| own.clone());
+            let language = declared
+                .get(&name)
+                .ok_or_else(|| ErrorKind::UnknownInterpreter(name).at(fence.span()))?;
             Ok(Decl::Run((!skip).then(|| Block {
                 language: language.clone(),
                 cpus: cpus.unwrap_or(default_cpus),
@@ -286,9 +298,9 @@ pub fn parse(text: &str) -> Result<Runbook, Error> {
         }
     };
     let grammar = languages
-        .into_iter()
-        .fold(Grammar::new(), |grammar, (lang, language)| {
-            grammar.fence(&lang, run(language))
+        .keys()
+        .fold(Grammar::new(), |grammar, lang| {
+            grammar.fence(lang, run(lang))
         })
         .label("Depends on:", |a| {
             items(a, Declaration::DependsOn, &line, dependency).map(Decl::DependsOn)

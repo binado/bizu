@@ -379,3 +379,34 @@ fn consecutive_fences_of_a_declared_language_join() {
     );
     assert_eq!(p.jobs().next().unwrap().1.cpus.get(), 3);
 }
+
+#[test]
+fn a_fence_can_pick_another_interpreter() {
+    let book = parse(
+        "---\nensaio:\n  interpreters:\n    python: [python, tools/fence.py]\n    plain: [python]\n---\n# A\n```python\nx = 1\n```\n```python interpreter=plain\ny = 2\n```\n```python interpreter=plain\nprint(y)\n```\n```python interpreter=sh\ntrue\n```\n",
+    )
+    .unwrap();
+    let p = plan(&book, None, &Params::new()).unwrap();
+    let blocks: Vec<_> = p
+        .jobs()
+        .flat_map(|(_, j)| j.blocks.iter())
+        .map(|b| (b.name(), b.language.interpreter()))
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            (
+                "fence at line 8".to_owned(),
+                Interpreter::new(["python", "tools/fence.py"])
+            ),
+            (
+                "fences at line 11 to 14".to_owned(),
+                Interpreter::new(["python"])
+            ),
+            ("fence at line 17".to_owned(), Shell::Sh.interpreter()),
+        ]
+    );
+
+    let message = error("# A\n```sh interpreter=zsh\ntrue\n```\n");
+    assert!(message.contains("unknown interpreter zsh"), "{message}");
+}
