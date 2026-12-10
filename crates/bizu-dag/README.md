@@ -1,0 +1,34 @@
+# bizu-dag
+
+The methods grammar: sections of a Markdown document whose shell fences run in dependency order.
+
+## Installation
+
+Not published. Depend on it by path from within the workspace.
+
+```toml
+bizu-dag = { path = "crates/bizu-dag" }
+```
+
+## Usage
+
+Parse a document and plan the jobs for a heading. This is what the `bizu` binary does.
+
+```rust
+use bizu_dag::{Params, parse, plan};
+
+let book = parse(&text)?;
+let plan = plan(&book, Some("figure-2"), &Params::new())?;
+for (_, job) in plan.jobs() {
+    println!("{}", job.id);
+}
+```
+
+## Features
+
+- Parses `sh`, `bash` and frontmatter-declared fences, `Depends on:` lists and `bizu:` frontmatter into a `Runbook`.
+- Builds a `Plan` for a whole document or for one heading and its prerequisites, with parameter overrides.
+- Rejects cycles, unknown links and malformed declarations with errors located in the source.
+- Produces jobs and dependency edges for `bizu-exec` to run.
+
+See the rustdoc (`cargo doc -p bizu-dag --open`) and the [workspace README](../../README.md) for the document syntax.

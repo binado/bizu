@@ -1,0 +1,35 @@
+[package]
+name = "bizu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "bizu"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+bizu-dag.workspace = true
+bizu-exec.workspace = true
+nix.workspace = true
+rustix = { version = "1", features = ["termios"] }
+serde_json.workspace = true
+tempfile.workspace = true
+textwrap = { version = "0.16", default-features = false, features = ["unicode-linebreak", "unicode-width"] }
+tokio.workspace = true
+vai-api.workspace = true
+vai-daemon.workspace = true
+
+[dev-dependencies]
+nix = { workspace = true, features = ["term"] }
+datatest-stable.workspace = true
+bizu-test.workspace = true
+
+[[test]]
+name = "mdtest"
+harness = false

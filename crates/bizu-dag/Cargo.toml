@@ -1,0 +1,16 @@
+[package]
+name = "bizu-dag"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dagr.workspace = true
+bizu-core.workspace = true
+bizu-exec.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

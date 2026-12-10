@@ -1,0 +1,16 @@
+[package]
+name = "bizu-test"
+description = "Markdown fixture harness for command-line tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bizu-core.workspace = true
+bizu-exec.workspace = true
+shlex.workspace = true
+similar.workspace = true
+tempfile.workspace = true

@@ -1,8 +1,8 @@
 ---
-ensaio:
+bizu:
   requires: [cargo]
   params:
-    # prova-py is a pyo3 extension module and must not link libpython.
+    # bizu-test-py is a pyo3 extension module and must not link libpython.
     PYO3_BUILD_EXTENSION_MODULE: "1"
 ---
 
@@ -44,10 +44,10 @@ cargo test --locked --workspace
 
 ## test-py
 
-Builds the pytest-prova extension into the active virtualenv and runs the plugin's tests.
+Builds the pytest-bizu extension into the active virtualenv and runs the plugin's tests.
 
 ```sh
-cd crates/prova-py
+cd crates/bizu-test-py
 maturin develop
 pytest
 ```

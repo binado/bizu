@@ -1,0 +1,14 @@
+[package]
+name = "bizu-exec"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dagr.workspace = true
+nix.workspace = true
+signal-hook.workspace = true
+tempfile.workspace = true

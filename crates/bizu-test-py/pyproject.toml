@@ -1,0 +1,37 @@
+[build-system]
+requires = ["maturin>=1.14,<2"]
+build-backend = "maturin"
+
+[project]
+# Named after pytest's plugin convention; the import name is `bizu_test`.
+name = "pytest-bizu"
+dynamic = ["version"]
+description = "Markdown fixtures for command-line tests, as a pytest plugin"
+readme = "README.md"
+# abi3-py311: one wheel per platform serves every CPython from 3.11 on.
+requires-python = ">=3.11"
+dependencies = ["pytest>=8"]
+classifiers = [
+  "Framework :: Pytest",
+  "Operating System :: POSIX",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Rust",
+  "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Repository = "https://github.com/binado/ensaio"
+
+[project.entry-points.pytest11]
+bizu = "bizu_test.plugin"
+
+[tool.maturin]
+bindings = "pyo3"
+module-name = "bizu_test._bizu_test"
+python-source = "python"
+exclude = ["**/__pycache__/**"]
+locked = true
+strip = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
