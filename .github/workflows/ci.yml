@@ -14,3 +14,42 @@ jobs:
           components: clippy, rustfmt
       - uses: jdx/mise-action@v3
       - run: mise run ci
+  wheels:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Each pyproject.toml sits next to its crate: crates/ensaio (pyensaio) and crates/prova-py (pytest-prova).
+      - name: Build pyensaio wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          target: x86_64
+          manylinux: "2_17"
+          maturin-version: v1.14.1
+          args: --release --locked --compatibility pypi --manifest-path crates/ensaio/Cargo.toml --out dist
+      - name: Build pytest-prova wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          target: x86_64
+          manylinux: "2_17"
+          maturin-version: v1.14.1
+          args: --release --locked --compatibility pypi --manifest-path crates/prova-py/Cargo.toml --out dist
+      - name: Install the wheels and run the plugin's tests
+        run: |
+          python -m venv /tmp/wheels
+          /tmp/wheels/bin/pip install --no-index --find-links dist pyensaio
+          /tmp/wheels/bin/pip install --find-links dist pytest-prova
+          /tmp/wheels/bin/python -m pytest crates/prova-py/tests
+      # ens from the wheel, tested through the plugin with the workspace's own fixtures.
+      - name: Run ens fixtures through pytest
+        run: |
+          cat > /tmp/wheels/pytest.ini <<'INI'
+          [pytest]
+          prova_files = */tests/prova/*.md
+          prova_program = ens
+          prova_env = VAI_DAEMON_EXIT_WHEN_IDLE=200ms
+          INI
+          PATH="/tmp/wheels/bin:$PATH" /tmp/wheels/bin/python -m pytest -c /tmp/wheels/pytest.ini --rootdir /tmp/wheels -p no:cacheprovider crates/ensaio/tests/prova

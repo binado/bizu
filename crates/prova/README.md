@@ -19,6 +19,8 @@ datatest_stable::harness! { { test = knf, root = "resources/mdtest", pattern = r
 
 The test target needs `harness = false` and a dev-dependency on `datatest-stable`.
 
+Harnesses that drive tests one by one, such as the [pytest plugin](../prova-py/README.md), use `Fixture`: `Fixture::read` parses a file, `check` runs one test and returns its mismatches, and `bless` returns the text with the chosen tests' expected output rewritten.
+
 ## Format
 
 - Each heading is a section. A section with a `console` block is a test. Child sections inherit the input files of their parents and may override them by path.

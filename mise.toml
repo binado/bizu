@@ -1,3 +1,8 @@
+[env]
+# prova-py is a pyo3 extension module: it must not link libpython, which the
+# machine may not have. maturin sets this itself when building the wheel.
+PYO3_BUILD_EXTENSION_MODULE = "1"
+
 [tasks.fmt]
 run = "cargo fmt --all"
 
@@ -9,6 +14,11 @@ run = "cargo clippy --locked --workspace --all-targets -- -D warnings"
 
 [tasks.test]
 run = "cargo test --locked --workspace"
+
+# Builds the pytest-prova extension into the active virtualenv and runs the plugin's tests.
+[tasks.test-py]
+dir = "crates/prova-py"
+run = "maturin develop && pytest"
 
 [tasks.build]
 run = "cargo build --locked --workspace"
