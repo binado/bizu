@@ -2,6 +2,7 @@
 
 use crate::run::report;
 use anyhow::{Context, Result, bail};
+use bizu_dag::Resolved;
 use bizu_exec::{Finished, Runner, Status, Step};
 use nix::{
     sys::signal::{Signal, killpg},
@@ -64,10 +65,12 @@ impl Vai {
     }
 
     /// Submit `step` as one job labelled `label` that reserves `cpus`, wait for it, then write its output. A
-    /// termination signal that `runner` receives cancels the job.
+    /// termination signal that `runner` receives cancels the job. The job's `config`, if any, goes
+    /// in a file of the job's own that `KNF_CONFIG_PATH` names.
     pub fn run(
         &self,
         step: &Step,
+        config: Option<&Resolved>,
         label: &str,
         cpus: NonZeroU32,
         scratch: &Path,
@@ -89,11 +92,22 @@ impl Vai {
             })
             .collect::<Result<_>>()?;
         // The daemon carries text only, as `vai submit` does.
-        let env = step
+        let mut env: std::collections::BTreeMap<String, String> = step
             .environment()
             .into_iter()
             .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
             .collect();
+        if let Some(config) = config {
+            let path = scripts
+                .path()
+                .join(format!("config.{}", config.format.extension()));
+            std::fs::write(&path, &config.text)?;
+            let path = path
+                .into_os_string()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("non-UTF-8 config path"))?;
+            env.insert("KNF_CONFIG_PATH".to_owned(), path);
+        }
         let options = SubmitOptions::new()
             .cwd(step.cwd())
             .env(env)

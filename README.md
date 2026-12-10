@@ -118,7 +118,7 @@ python fit.py --out pilot/
 ```
 ````
 
-- Before `bizu run` submits anything, it writes each job's config to `.bizu/config/<fragment>.toml` (or `.json`) and sets `KNF_CONFIG_PATH` to that file for the job. Scripts read the file, or call `knf.config()` from the [knf Python package](https://pypi.org/project/pyknf/). A job with no layer gets no `KNF_CONFIG_PATH`. The file stays after the run as a record of what the job used.
+- `bizu run` resolves every selected job's config before it submits anything. Each job gets its config in a private file under `.bizu/`, named by `KNF_CONFIG_PATH` and removed when the job ends. Scripts read the file, or call `knf.config()` from the [knf Python package](https://pypi.org/project/pyknf/). A job with no layer gets no `KNF_CONFIG_PATH`.
 - The innermost layer decides the format of the file.
 - `-c FILE` merges a `.toml` or `.json` file over the config of every selected job that has one, and `-c KEY.PATH=VALUE` sets one key. An argument with `=` is a key, and anything else is a file. They apply in order, after every layer. A value is parsed in the job's format and falls back to a string. `-c` without a selected job that has a config is an error.
 - References resolve after the merge: `${key.path}` reads the merged config and `${env:NAME}` reads the parameters, then the environment. A whole-string reference keeps the value's type. Write `$$` for a literal `$`. A reference that does not resolve stops the run before any job starts.

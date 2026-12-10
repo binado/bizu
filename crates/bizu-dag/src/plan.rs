@@ -9,11 +9,8 @@ use dagr::{Dag, Node, WouldCycle};
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU32,
-    path::{Path, PathBuf},
+    path::Path,
 };
-
-/// Where `bizu run` writes each job's resolved config, from the document directory.
-pub const CONFIG_DIR: &str = ".bizu/config";
 
 /// The position of a job in the [`Plan`] that issued it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -55,15 +52,6 @@ impl Job {
             blocks,
             layers,
         }
-    }
-
-    /// The file that holds the job's resolved config when it runs from `dir`, if it has one.
-    pub fn config_path(&self, dir: &Path) -> Option<PathBuf> {
-        let format = self.layers.last()?.format;
-        Some(
-            dir.join(CONFIG_DIR)
-                .join(format!("{}.{}", self.id, format.extension())),
-        )
     }
 }
 
@@ -146,8 +134,7 @@ impl Plan {
 
     /// One step per job, in the order of [`jobs`](Self::jobs), and the graph of prerequisites
     /// whose node `i` is step `i`. Each fence runs in `dir` with the parameters set over the
-    /// inherited environment, and `KNF_CONFIG_PATH` set to [`Job::config_path`] when the job
-    /// has a config.
+    /// inherited environment.
     pub fn steps(&self, dir: &Path) -> (Vec<Step>, &Dag) {
         let env: Vec<_> = self
             .params
@@ -158,19 +145,16 @@ impl Plan {
             .jobs
             .iter()
             .map(|job| {
-                let mut env = env.clone();
-                if let Some(path) = job.config_path(dir) {
-                    env.push(("KNF_CONFIG_PATH".into(), path.into()));
-                }
-                job.blocks
-                    .iter()
-                    .fold(Step::new(dir).env(Env::Inherit(env)), |step, block| {
+                job.blocks.iter().fold(
+                    Step::new(dir).env(Env::Inherit(env.clone())),
+                    |step, block| {
                         step.command(Cmd::Script {
                             interpreter: block.language.interpreter(),
                             body: block.script.clone(),
                             name: block.name(),
                         })
-                    })
+                    },
+                )
             })
             .collect();
         (steps, &self.dag)

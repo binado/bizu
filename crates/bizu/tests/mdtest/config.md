@@ -96,7 +96,7 @@ $ bizu run methods.md#baseline-fit -c seed=1
 `stdout`:
 
 ```text
-baseline-fit.toml
+config.toml
 seed = 1
 data_dir = "data/base"
 

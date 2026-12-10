@@ -1,5 +1,4 @@
 use bizu_dag::{Override, Params, Plan, Resolved, parse, plan};
-use std::path::Path;
 
 const DOC: &str = r#"---
 bizu: {params: {RUN: base}}
@@ -77,21 +76,6 @@ fn sections_inherit_and_refine_the_layers_of_their_ancestors() {
     assert!(pilot.text.contains("\"steps\": 100"), "{}", pilot.text);
     assert!(pilot.text.contains("\"tol\": 0.5"), "{}", pilot.text);
     assert_eq!(config(&p, "clean", &[]), None);
-}
-
-#[test]
-fn config_paths_and_the_job_environment() {
-    let p = planned(DOC, &Params::new());
-    let dir = Path::new("/doc");
-    let paths: Vec<_> = p.jobs().map(|(_, j)| j.config_path(dir)).collect();
-    assert_eq!(
-        paths,
-        [
-            Some("/doc/.bizu/config/baseline.toml".into()),
-            Some("/doc/.bizu/config/pilot.json".into()),
-            None,
-        ]
-    );
 }
 
 #[test]

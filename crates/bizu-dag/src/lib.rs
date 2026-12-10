@@ -7,7 +7,7 @@ mod runbook;
 pub use bizu_core::HeadingId;
 pub use config::{Format, Layer, Override, Resolved};
 pub use error::{Declaration, Error, ErrorKind};
-pub use plan::{CONFIG_DIR, Job, JobIndex, Plan, plan};
+pub use plan::{Job, JobIndex, Plan, plan};
 pub use runbook::{Block, Language, Line, Params, Runbook, Section, Shell};
 
 use bizu_core::{
