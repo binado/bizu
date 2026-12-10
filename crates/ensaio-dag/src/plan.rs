@@ -102,7 +102,7 @@ impl Plan {
     /// One step per job, in the order of [`jobs`](Self::jobs), and the graph of prerequisites
     /// whose node `i` is step `i`. Each fence runs in `dir` with the parameters set over the
     /// inherited environment.
-    pub fn steps(&self, dir: &Path) -> (Vec<Step>, Vec<(usize, usize)>) {
+    pub fn steps(&self, dir: &Path) -> (Vec<Step>, &Dag) {
         let env: Vec<_> = self
             .params
             .iter()
@@ -124,12 +124,7 @@ impl Plan {
                 )
             })
             .collect();
-        let edges = self
-            .dag
-            .edges()
-            .map(|(a, b)| (a.index(), b.index()))
-            .collect();
-        (steps, edges)
+        (steps, &self.dag)
     }
 
     /// Every heading in the document that can be a target.

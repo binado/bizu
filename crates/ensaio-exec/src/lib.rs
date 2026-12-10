@@ -9,6 +9,7 @@ pub use nix::sys::signal::Signal;
 pub use step::{Cmd, Env, Interpreter, Output, Stdin, Step};
 
 use capture::Reader;
+use dagr::Dag;
 use group::{Ended, ProcessGroup};
 use interrupt::Interrupt;
 use std::{
@@ -233,7 +234,7 @@ impl Runner {
         })
     }
 
-    /// Run steps whose prerequisites, given as `(before, after)` index pairs, have succeeded.
+    /// Run steps whose parents in `dag`, where node `i` is `steps[i]`, have succeeded.
     /// `around` runs on the step's thread and wraps the launch it is handed, so a caller can
     /// prepare and check each step. `finished` runs on the calling thread as each step ends.
     /// After a step fails, no further step starts. The result holds `None` for steps that
@@ -243,7 +244,7 @@ impl Runner {
     pub fn run<E: Send>(
         &self,
         steps: &[Step],
-        edges: &[(usize, usize)],
+        dag: &Dag,
         around: impl Fn(usize, &dyn Fn() -> io::Result<Finished>) -> Result<Finished, E> + Sync,
         mut finished: impl FnMut(usize, &Result<Finished, E>),
     ) -> Vec<Option<Result<Finished, E>>> {
@@ -259,18 +260,13 @@ impl Runner {
                     && !stopped.load(Ordering::SeqCst)
                     && !self.interrupt.is_set()
                 {
-                    let ready = (0..steps.len()).find(|i| {
-                        !started.contains(i)
-                            && edges
-                                .iter()
-                                .filter(|(_, after)| after == i)
-                                .all(|(before, _)| done.contains(before))
-                    });
-                    let Some(index) = ready else { break };
-                    started.insert(index);
+                    let ready = dag.ready(&done).find(|node| !started.contains(node));
+                    let Some(node) = ready else { break };
+                    started.insert(node);
                     active += 1;
                     let (tx, around, stopped) = (tx.clone(), &around, &stopped);
                     scope.spawn(move || {
+                        let index = node.index();
                         let result = around(index, &|| self.execute(&steps[index]));
                         if !result
                             .as_ref()
@@ -278,19 +274,19 @@ impl Runner {
                         {
                             stopped.store(true, Ordering::SeqCst);
                         }
-                        tx.send((index, result)).expect("scheduler disconnected");
+                        tx.send((node, result)).expect("scheduler disconnected");
                     });
                 }
                 if active == 0 {
                     break;
                 }
-                let (index, result) = rx.recv().expect("a step thread is still running");
+                let (node, result) = rx.recv().expect("a step thread is still running");
                 active -= 1;
                 if result.as_ref().is_ok_and(Finished::succeeded) {
-                    done.insert(index);
+                    done.insert(node);
                 }
-                finished(index, &result);
-                results[index] = Some(result);
+                finished(node.index(), &result);
+                results[node.index()] = Some(result);
             }
         });
         results
@@ -308,6 +304,7 @@ fn status_with_streams(status: ExitStatus, streams: &[io::Result<Vec<u8>>]) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dagr::Node;
 
     fn sh(body: &str) -> Cmd {
         Cmd::Script {
@@ -315,6 +312,14 @@ mod tests {
             body: body.to_owned(),
             name: "script".to_owned(),
         }
+    }
+
+    fn dag(count: usize, edges: &[(usize, usize)]) -> Dag {
+        Dag::from_edges(
+            count,
+            edges.iter().map(|&(a, b)| (Node::new(a), Node::new(b))),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -366,7 +371,7 @@ mod tests {
         let steps = [step("false"), step("true"), step("true")];
         let results = Runner::new().jobs(NonZeroUsize::new(2).unwrap()).run(
             &steps,
-            &[(0, 2)],
+            &dag(3, &[(0, 2)]),
             |_, launch| launch(),
             |_, _| {},
         );
