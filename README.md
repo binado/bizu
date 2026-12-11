@@ -72,6 +72,9 @@ bizu:
   join_fences: true
   requires: [uv, julia]
   root: tasks
+  markers:
+    depends: { label: "Requires:" }
+    config: { heading: Parameters }
 ---
 ```
 
@@ -81,6 +84,21 @@ bizu:
 - `cpus` is how many CPUs each job reserves in vai, 1 by default. A fence can ask for more with `cpus=N` (e.g. `python cpus=8`), and a job reserves the most that any of its fences asks for.
 - `requires` lists commands that must be on `PATH` before `bizu run` submits anything. A parameter named `PATH` changes where Bizu looks. A name with a slash is a path from the document directory.
 - `root` names a heading, by its fragment, whose subtree holds the tasks. Everything outside it is plain Markdown: its fences never run and its labels are prose, which lets a README keep install snippets next to a `# Tasks` section. `bizu list` and file targets cover only the root and its subsections, and a `Depends on:` link out of the root is an error.
+- `markers` changes how the document spells `Depends on:` (`depends`) and `Config:` (`config`). A `label` is the label paragraph, colon included, such as `Requires:` or `Parâmetros:`. A `heading` is the title of a subheading whose content belongs to the section above it: one bullet list for `depends`, one `toml` or `json` fence for `config`, and any prose. Such a heading is not a job or a target and cannot have subheadings. Once a role is renamed, its default spelling is ordinary prose.
+
+  ````md
+  ## Fit the model
+
+  ```bash
+  python fit.py
+  ```
+
+  ### Parameters
+
+  ```toml
+  solver.steps = 100
+  ```
+  ````
 
 ## Config
 
